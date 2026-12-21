@@ -1,5 +1,7 @@
 // Types for the ComLinked product simulation. See docs/adr/0010.
 
+import type { FigureKey } from "@/services/comlinked/simulation";
+
 export interface Company {
   id: string;
   name: string;
@@ -35,6 +37,22 @@ export type PublicView = Pick<
 > &
   ({ claimed: true; description: string; offer: string[]; seek: string[] } | { claimed: false });
 
+/** A profile as Kalayaan Foods sees it: what anyone sees, plus, once the two are connected, the
+ * products and services it offers and seeks. Whom to contact comes from the People seam. */
+export type ProfileView =
+  | Extract<PublicView, { claimed: false }>
+  | (Omit<Extract<PublicView, { claimed: true }>, "offer" | "seek"> & {
+      products: Pick<Company, "offer" | "seek"> | null;
+    });
+
+/** One Activity Score rule's share of a company's monthly points. */
+export interface PointsPart {
+  key: RuleKey;
+  label: string;
+  count: number;
+  pts: number;
+}
+
 /** How a Company uses ComLinked once it has claimed: fixed data held with the Company, so its
  * status in the Activity View never depends on another Company's dealings. */
 export interface ActivityRecord {
@@ -68,7 +86,7 @@ export interface ActivityRow {
 
 /** One of the Activity View's figures. `of` is the whole it counts out of, where it has one. */
 export interface ActivityTile {
-  key: "claimed" | "active" | "needIntro" | "deals" | "wins";
+  key: "claimed" | "active" | "needIntro" | "connections" | "agent";
   label: string;
   value: number;
   of: number | null;
@@ -403,15 +421,30 @@ export interface ConnectionRow {
   status: ConnStatus;
 }
 
-export interface TopNumber {
-  key: SignalKind;
+/** One ComDash Figure: a tile in ComDash's top row, and the report it links to further down. */
+export interface ComDashFigure {
+  key: FigureKey;
   label: string;
   value: number;
-  /** The highlighted tile. */
-  star: boolean;
   /** Such as "38%" or "3 more than before"; null until there is a previous period. */
   change: string | null;
   trend: "up" | "down" | "same" | null;
+  /** The id of its report on the Overview, which the tile links to. */
+  anchor: string;
+  /** Its report's heading. */
+  report: string;
+  /** What its report says while it lists no one. */
+  empty: string;
+  /** Whether the tile offers to start the agent: one of the agent's Figures, still at 0. */
+  startAgent: boolean;
+}
+
+/** One line of a Figure's report: the Company, when or how it happened, and why, if it says. */
+export interface FigureRow {
+  id: string;
+  company: Company;
+  when: string;
+  detail: string | null;
 }
 
 export interface VisibilityDay {
@@ -600,34 +633,40 @@ export interface Flags {
 
 export interface AgentCandidate {
   id: string;
+  /** The six desk categories of the Match Score, scored before any talk. */
   cats: number[];
+  /** Their sum, out of 90. */
   desk: number;
   status: "agent" | "unclaimed" | "optout";
-  cat7?: number;
+  /** For an engaged candidate, the qualification points (the seventh category, out of 10) each
+   * round of its talk earns. Empty for a candidate the agent didn't engage. */
+  gains: number[];
+}
+
+/** The two moments a person must approve before the agent shares more. */
+export type AgentApproval = "pricing" | "schedule";
+
+/** An appointment the agent booked: with whom, and when. */
+export interface AgentBooking {
+  id: string;
+  when: string;
 }
 
 export interface AgentRun {
+  /** The day the run started. */
+  day: number;
   type: string;
   need: string;
+  /** Every company the Mandate found, by desk score. */
   cands: AgentCandidate[];
-  top: AgentCandidate[];
-  chosen: AgentCandidate | null;
-  shown: number;
-  decisions: { a?: string; b?: string };
-  tab: string;
-  booked: boolean;
-}
-
-export interface AgentStep {
-  st: number;
-  who: "sys" | "short" | "mine" | "them" | "gate" | "booked";
-  x: string;
-  t: string;
-  ty?: string;
-  tier?: number;
-  gate?: "a" | "b";
-  h?: string;
-  final?: boolean;
+  /** The candidates the agent talks to at once: the eligible ones, up to the engagement limit. */
+  engaged: AgentCandidate[];
+  /** How many rounds of talks have been played. */
+  round: number;
+  decisions: Partial<Record<AgentApproval, "approve" | "decline">>;
+  /** How many of the top three the person chose to meet, and which ones. */
+  pick: { count: number | null; ids: string[] };
+  booked: AgentBooking[];
 }
 
 export interface TeamRecord {
@@ -674,7 +713,6 @@ export interface TeamData {
 export interface SimState {
   claimed: boolean;
   claimStep: number;
-  claimSub: string | null;
   /** Whether the chamber's claim message shows before the first claim screen. Only Stop 2 of the
    * Pilot Preview opens on it. */
   claimMessageShown: boolean;
@@ -722,6 +760,9 @@ export interface SimState {
   notes: Note[];
   log: LogEntry[];
   agent: AgentRun | null;
+  /** Every AI Lead Agent run this session, oldest first, the open one included. The agent's two
+   * ComDash Figures read these. */
+  agentHistory: AgentRun[];
   handoffs: Record<string, AgentRun>;
   team: {
     tab: string;
@@ -753,6 +794,8 @@ export interface SimState {
   sideStepShown: boolean;
   /** Every Contact Request made this session, asked by Kalayaan Foods or asked of its people. */
   contactRequests: ContactRequest[];
+  /** Whether the prompt to name a backup admin was dismissed this session. */
+  backupPromptDismissed: boolean;
   /** The demo tiers' AI Lead Agent engagements left this month, and the Companies sent to. */
   agentLeft: Record<PlanView, number>;
   agentSent: string[];
@@ -771,7 +814,8 @@ export type LaterItem = keyof LaterItems;
 export type Seat = "community-manager" | "company" | "chamber-contact";
 
 /** How a Stop's state is prepared. The simulation builds each one. */
-export type StopState = "opening" | "member-list" | "before-claim" | "next-morning" | "two-weeks";
+export type StopState =
+  "opening" | "member-list" | "before-claim" | "next-morning" | "two-weeks" | "agent-mandate";
 
 /** A way from a Stop to the same screen in another Seat, and the words of the way there and back. */
 export interface SideStep {

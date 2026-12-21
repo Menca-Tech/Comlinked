@@ -1,5 +1,5 @@
 // The Pilot Preview: a guided walk through the Demo, made for one Chamber Leader (CONTEXT.md,
-// "Showing ComLinked"). Its Opening and six Stops are declared here once. The Story Bar, the
+// "Showing ComLinked"). Its Opening and Stops are declared here once. The Story Bar, the
 // Opening, the Presenter Guide and the tests all read this list, and the simulation builds each
 // Stop's state from it. Adding or reordering a Stop changes this list and its prepared state only.
 import { paths } from "@/paths";
@@ -18,7 +18,7 @@ export const PREVIEW_OPENING: PreviewStop = {
   state: "opening",
 };
 
-/** The six Stops in order. Each one's number is its place in this list. */
+/** The seven Stops in order. Each one's number is its place in this list. */
 const STOPS: Omit<PreviewStop, "number" | "href">[] = [
   {
     day: 0,
@@ -50,6 +50,13 @@ const STOPS: Omit<PreviewStop, "number" | "href">[] = [
   },
   {
     day: 14,
+    title: "The member’s agent finds partners",
+    seat: "company",
+    screen: paths.product.agent,
+    state: "agent-mandate",
+  },
+  {
+    day: 14,
     title: `${CHAMBER_NAME}’s view`,
     seat: "chamber-contact",
     screen: paths.product.chamber,
@@ -69,7 +76,7 @@ const STOPS: Omit<PreviewStop, "number" | "href">[] = [
   },
 ];
 
-/** The six Stops, numbered from 1, each with its own address. */
+/** The seven Stops, numbered from 1, each with its own address. */
 export const PREVIEW_STOPS: readonly PreviewStop[] = STOPS.map(function (stop, i) {
   const number = i + 1;
   return { ...stop, number: number, href: paths.preview.stop(stop.screen, number) };
@@ -97,7 +104,7 @@ export function previewStop(n: number): PreviewStop {
   );
 }
 
-/** Where Next leads: the Opening's Start opens Stop 1, and Stop 6 starts again at the Opening. */
+/** Where Next leads: the Opening's Start opens Stop 1, and the last Stop starts again at the Opening. */
 export function nextStop(n: number): PreviewStop {
   return previewStop(n + 1);
 }

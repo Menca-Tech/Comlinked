@@ -17,12 +17,24 @@ export function MonthlyTopList() {
       {top.length ? (
         <div className="a-list">
           {top.map((t, i) => (
-            <div className="a-li" key={t.n}>
-              <span className="a-li-m">
-                {i + 1}. {t.n}
-              </span>
-              <span className="a-li-r">{t.p} points</span>
-            </div>
+            <details className="a-li mt-row" key={t.n}>
+              <summary>
+                <span className="a-li-m">
+                  {i + 1}. {t.n}
+                </span>
+                <span className="a-li-r">{t.p} points</span>
+              </summary>
+              <ul className="mt-parts" aria-label={`How ${t.n} earned ${t.p} points`}>
+                {t.parts.map((part) => (
+                  <li key={part.key}>
+                    <span>
+                      {part.label} × {part.count}
+                    </span>
+                    <span>{part.pts}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           ))}
         </div>
       ) : (

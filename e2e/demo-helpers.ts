@@ -1,9 +1,19 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { comDashFigures, type FigureKey } from "../src/services/comlinked";
+
 // What the Demo's browser tests share: how they find the Focus panel, tell a flat panel from a
 // raised one, drive the keyboard, and see whether anything moves.
 
 export const WHITE = "rgb(255, 255, 255)";
+
+/** One ComDash Figure's label, report anchor, report heading and empty line, read from the Service
+ * Seam, where the Figures' wording is pinned once. */
+export function comDashFigure(key: FigureKey) {
+  const found = comDashFigures().find((f) => f.key === key);
+  if (!found) throw new Error(`No ComDash Figure ${key}`);
+  return found;
+}
 
 /** The screen's Focus panel: the one raised panel that holds the thing to act on now. */
 export const focusPanel = (page: Page) => page.locator("[data-focus-panel]");

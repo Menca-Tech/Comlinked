@@ -87,36 +87,38 @@ async function teamTab(page: Page, name: string, shows: string) {
   await expect(page.getByRole("heading", { name: shows, exact: true })).toBeVisible();
 }
 
-/** The gates in the AI Lead Agent preview's run, each of which waits for a person to approve. */
-const AGENT_GATES = 2;
+/** The approvals in the AI Lead Agent's run, each of which waits for a person. */
+const AGENT_APPROVALS = 2;
 const waitingAtGate = (page: Page) => page.getByText("Waiting for your approval", { exact: true });
 
-/** The AI Lead Agent preview's run, played as far as its first gate. */
+/** The AI Lead Agent's run, played as far as its first approval. */
 async function agentRunToFirstGate(page: Page) {
   await laterScreen(page, "AI Lead Agent preview", "AI Lead Agent");
   await press(page, "Start the agent");
-  await press(page, "Play to next gate");
+  await press(page, "Play to the next approval");
   await expect(waitingAtGate(page)).toBeVisible();
 }
 
-/** The AI Lead Agent preview's run, played to its end with each gate approved on the way. */
+/** The AI Lead Agent's run, played to its booked appointment, approving each approval on the way
+ * and meeting all of the top companies. */
 async function agentRunToEnd(page: Page) {
   await agentRunToFirstGate(page);
-  for (let gate = 1; gate <= AGENT_GATES; gate++) {
+  for (let gate = 1; gate <= AGENT_APPROVALS; gate++) {
     await press(page, "Approve");
     await expect(waitingAtGate(page)).toBeHidden();
-    await press(page, "Play to next gate");
-    const next =
-      gate < AGENT_GATES ? waitingAtGate(page) : page.getByText("Run complete", { exact: true });
-    await expect(next).toBeVisible();
+    await press(page, "Play to the next approval");
   }
+  await expect(page.getByText("Talks finished: your choice", { exact: true })).toBeVisible();
+  await page.getByRole("group", { name: "How many to meet" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: /^Book \d+ appointments$/ }).click();
+  await expect(page.getByText("Run complete", { exact: true })).toBeVisible();
 }
 
-/** Stop 2's claim, as far as the step headed `heading`. */
+/** Stop 2's claim, as far as the step headed `heading`: the message opens the profile check, and
+ * signing in lands on ComDash, one click from the day-one Matches. */
 async function claimAsFarAs(page: Page, heading: string) {
   await openAt(page, "/app/claim?stop=2", "Your company profile on ComLinked is ready");
   const steps: [string, () => Promise<void>][] = [
-    ["Your company is already here", () => press(page, "Claim your profile")],
     ["Check your company profile", () => press(page, "Claim your profile")],
     [
       "Sign in",
@@ -125,7 +127,11 @@ async function claimAsFarAs(page: Page, heading: string) {
         await press(page, "Confirm and claim");
       },
     ],
-    ["Meet your 3 matches today", () => press(page, "Continue with Google")],
+    ["Kalayaan Foods Inc.", () => press(page, "Continue with Google")],
+    [
+      "Meet your 3 matches today",
+      () => page.getByRole("link", { name: "Open Matches", exact: true }).click(),
+    ],
   ];
   for (const [title, go] of steps) {
     await go();
@@ -168,13 +174,14 @@ const SCREENS: Screen[] = [
   {
     name: "the chamber screen, in the Chamber Contact's Seat",
     at: paths.product.chamber,
-    open: (page) => openAt(page, "/app/chamber?stop=5", "Day 14 of the pilot"),
+    open: (page) =>
+      openAt(page, paths.preview.stop(paths.product.chamber, 6), "Day 14 of the pilot"),
   },
   {
     name: "the chamber screen on Day 14, in the Community Manager's Seat",
     at: paths.product.chamber,
     open: async (page) => {
-      await openAt(page, "/app/chamber?stop=5", "Day 14 of the pilot");
+      await openAt(page, paths.preview.stop(paths.product.chamber, 6), "Day 14 of the pilot");
       await page.getByRole("button", { name: "See the community manager’s side" }).click();
       await expect(page.getByRole("button", { name: "Back to ECCP’s view" })).toBeVisible();
     },
@@ -182,17 +189,13 @@ const SCREENS: Screen[] = [
   {
     name: "the ask",
     at: paths.preview.ask,
-    open: (page) => openAt(page, "/app/preview/ask?stop=6", "What a pilot asks of ECCP"),
+    open: (page) =>
+      openAt(page, paths.preview.stop(paths.preview.ask, 7), "What a pilot asks of ECCP"),
   },
   {
     name: "Stop 2's message from ECCP",
     at: paths.product.claim,
     open: (page) => openAt(page, "/app/claim?stop=2", "Your company profile on ComLinked is ready"),
-  },
-  {
-    name: "the claim's first step",
-    at: paths.product.claim,
-    open: (page) => claimAsFarAs(page, "Your company is already here"),
   },
   {
     name: "the claim's profile check",
@@ -345,9 +348,20 @@ const SCREENS: Screen[] = [
     name: "ComDash Overview for a Company that has just claimed",
     at: paths.dashTabs.overview,
     open: async (page) => {
-      await claimAsFarAs(page, "Meet your 3 matches today");
-      await press(page, "Go to my ComDash");
+      await claimAsFarAs(page, "Kalayaan Foods Inc.");
       await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
+    },
+  },
+  {
+    name: "ComDash Overview on the Day 2 morning, asking for a backup admin",
+    at: paths.dashTabs.overview,
+    open: async (page) => {
+      await openAt(page, paths.preview.stop(paths.product.digest, 3), "Morning digest");
+      await page
+        .getByRole("navigation")
+        .getByRole("button", { name: "ComDash", exact: true })
+        .press("Enter"); // The dev server's badge covers the phone's first tab.
+      await expect(page.getByRole("heading", { name: "Name a backup admin" })).toBeVisible();
     },
   },
   {

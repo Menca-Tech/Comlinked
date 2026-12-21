@@ -61,16 +61,24 @@ function personAt(domain: string, phoneNumber: number, person: PersonEntry): Per
 export const KALAYAAN_WEBSITE = "kalayaanfoods.example";
 /** Kalayaan Foods' invented logo, which it can add to its profile. */
 export const KALAYAAN_LOGO = "/assets/kalayaan-foods-logo.svg";
-/** Kalayaan Foods' people as the Demo starts. Ana Reyes, the Owner, is the primary admin and the
- * person the Demo is signed in as. */
-const KALAYAAN_ENTRIES: PersonEntry[] = [
-  { id: "ana", name: "Ana Reyes", title: "Owner", role: "primary" },
-  { id: "marco", name: "Marco Dizon", title: "Operations manager", role: "backup" },
-  { id: "liza", name: "Liza Manalo", title: "Sales lead", role: "sales" },
-  { id: "paolo", name: "Paolo Villanueva", title: "Purchasing officer", role: "procurement" },
+/** Kalayaan Foods' people as a newly claimed Company, by their number in the Demo, which ends
+ * their phone. Ana Reyes, the Owner, is the primary admin and the person the Demo is signed in as.
+ * It has no backup admin until it names one; number 2 is kept for the backup admin. */
+const KALAYAAN_ENTRIES: [number, PersonEntry][] = [
+  [1, { id: "ana", name: "Ana Reyes", title: "Owner", role: "primary" }],
+  [3, { id: "liza", name: "Liza Manalo", title: "Sales lead", role: "sales" }],
+  [4, { id: "paolo", name: "Paolo Villanueva", title: "Purchasing officer", role: "procurement" }],
 ];
-export const KALAYAAN_PEOPLE: Person[] = KALAYAAN_ENTRIES.map(function (entry, i) {
-  return personAt(KALAYAAN_WEBSITE, i + 1, entry);
+export const KALAYAAN_PEOPLE: Person[] = KALAYAAN_ENTRIES.map(function ([n, entry]) {
+  return personAt(KALAYAAN_WEBSITE, n, entry);
+});
+/** Marco Dizon, the backup admin Kalayaan Foods has two weeks in, as if named after ComDash asked
+ * for one. */
+export const KALAYAAN_BACKUP: Person = personAt(KALAYAAN_WEBSITE, 2, {
+  id: "marco",
+  name: "Marco Dizon",
+  title: "Operations manager",
+  role: "backup",
 });
 /** The people of the Companies Kalayaan Foods meets first: its day-one Matches and the Companies
  * it is connected to two weeks in. Any other Company has none listed yet. Giving a Company people
@@ -905,27 +913,6 @@ export const AGENT_STATUS: Record<string, string> = {
 export const TEAM_SPIKES = [
   { id: "tala", pts: 68 },
   { id: "lakbay", pts: 54 },
-];
-export const AGENT_STAGES: [string, number?][] = [
-  ["Mandate set-up"],
-  ["Discover"],
-  ["Desk score"],
-  ["Engage"],
-  ["Qualify"],
-  ["Gate A: confidential info", 1],
-  ["Final score"],
-  ["Gate B: meeting", 1],
-  ["Book and hand off"],
-  ["Outcome and learning"],
-];
-export const AGENT_CATS: [string, number][] = [
-  ["Need and offer fit", 25],
-  ["Capacity and commercial fit", 15],
-  ["Proximity and logistics", 10],
-  ["Credibility and trust", 15],
-  ["Intent and timing", 15],
-  ["Relationship and network", 10],
-  ["Agent qualification", 10],
 ];
 export const AGENT_TYPES: Record<string, AgentType> = {
   supplier: {

@@ -1,6 +1,6 @@
 # One demo with the agent: Richard's Nov 22 changes
 
-**Status:** ready-for-agent. Not built. Three tickets, in order, in `.scratch/richard-nov22/issues/`.
+**Status:** built 2026-12-21 on `feat/richard-nov22`: tickets 01 (50802cc), 02 (c705c87) and 03 (the branch's last commit, "connections unlock contacts and ComMail, and ECCP's view"). Tickets in `.scratch/richard-nov22/issues/`.
 **Date:** 2026-12-21
 **Source:** the call with Richard Caballero on 2026-11-22 (Fathom recording 910707144, the first 76 minutes) and the short grilling on it on 2026-12-21 (7 decisions). The user confirmed the test seams and asked for this spec.
 **Why now:** Richard builds his ECCP slide deck from the finished Demo, so he is waiting on these changes.

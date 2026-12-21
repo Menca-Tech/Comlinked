@@ -1,8 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { comDashFigures } from "../src/services/comlinked";
 import {
   arrival,
+  comDashFigure,
   expectStill,
   focusPanel,
   fromGuide,
@@ -13,6 +15,10 @@ import {
   tabTo,
   WHITE,
 } from "./demo-helpers";
+
+/** The headings of the five ComDash Figures' reports, in order, read from the Service Seam, where
+ * the Figures' wording is pinned once. */
+const FIGURE_REPORTS = comDashFigures().map((f) => f.report);
 
 // The product runs on a browser-held simulation, and a full page load resets it by
 // design, so these tests navigate by clicking rather than with page.goto.
@@ -30,7 +36,7 @@ const LEVEL_FILTER = "Filter by Interest Level";
 const TABS = [
   { name: "Overview", path: "/app/dash", shows: "Next action" },
   { name: "Interest Signals", path: "/app/dash/signals", shows: TWO_WEEKS_HEADING },
-  { name: "AI Lead Agent", path: "/app/dash/agent", shows: "Preview: after the MVP" },
+  { name: "AI Lead Agent", path: "/app/dash/agent", shows: "What should your agent find?" },
   { name: "Connections", path: "/app/dash/connections", shows: "Manage connections" },
   { name: "Profile", path: "/app/dash/profile", shows: "Company description" },
 ];
@@ -62,20 +68,21 @@ async function openTab(page: Page, name: string) {
   );
 }
 
-/** Claims the profile and stops on the three day-one matches. */
-async function claimToMatches(page: Page) {
+/** Claims a new company, which lands on ComDash, with pricing off as the Demo starts. */
+async function claimNewCompany(page: Page) {
   await page.goto("/app/claim");
   await tap(page, "Claim your profile");
   await page.locator("#claim-auth").check();
   await tap(page, "Confirm and claim");
   await tap(page, "Continue with Google");
+  await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
 }
 
-/** Claims a new company and opens ComDash, with pricing off as the Demo starts. */
-async function claimNewCompany(page: Page) {
-  await claimToMatches(page);
-  await tap(page, "Go to my ComDash");
-  await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
+/** Claims the profile, then opens the three day-one matches, one click from ComDash. */
+async function claimToMatches(page: Page) {
+  await claimNewCompany(page);
+  await page.getByRole("link", { name: "Open Matches" }).click();
+  await expect(page.getByRole("heading", { name: "Meet your 3 matches today" })).toBeVisible();
 }
 
 /** Switches possible future pricing on from the guide, which opens ComDash on Free member. */
@@ -168,6 +175,7 @@ test.describe("on a phone", () => {
     await page.locator("#claim-auth").check();
     await tap(page, "Confirm and claim");
     await tap(page, "Continue with Google");
+    await page.getByRole("link", { name: "Open Matches" }).click();
 
     await page.locator('[data-lead="maple"]').getByRole("button", { name: "Connect" }).click();
     await expect(page.locator('[data-lead="maple"]')).toContainText("Connected");
@@ -177,6 +185,7 @@ test.describe("on a phone", () => {
     // Nordhavn is the next open lead, so Pacific Pack is opened by tapping its row.
     await page.locator(".a-tab", { hasText: "Leads" }).click();
     await page.locator('[data-lead="pack"] .a-pick').click();
+    await page.locator('[data-lead="pack"]').getByRole("button", { name: "Connect" }).click();
     await page.locator('[data-lead="pack"]').getByRole("button", { name: "Message" }).click();
     const draft = page.locator("textarea[data-draft]");
     await expect(draft).toHaveValue(/Pacific Pack/);
@@ -216,9 +225,10 @@ test.describe("on a phone", () => {
     // message Luntian Foods sent on day one.
     await page.locator(".a-tab", { hasText: "ComMail" }).click();
     await expect(page.locator(".a-li", { hasText: "Northline" })).toHaveCount(0);
+    // Luntian isn't connected, so its message is readable and the reply waits for a Connection.
     await page.locator(".a-li", { hasText: "Luntian" }).click();
-    await expect(page.locator("textarea[data-draft]")).toHaveValue("");
-    await expect(page.getByRole("button", { name: "Quote request" })).toBeVisible();
+    await expect(page.locator("textarea[data-draft]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Connect to message" })).toBeVisible();
     await tap(page, "Back to ComMail");
 
     // Phone toasts appear over the top bar. A hovering test mouse would pause them.
@@ -282,7 +292,8 @@ test.describe("ComDash", () => {
     await claimNewCompany(page);
     await expect(panel(page, "Next action")).toContainText("Finish today’s leads");
     await expect(panel(page, "Next action")).toContainText("Shown because");
-    await expect(panel(page, "Interest Signals")).toContainText("Messages");
+    await expect(panel(page, "Interest Signals")).not.toContainText("Messages");
+    await expect(panel(page, "Interest Signals")).toContainText(comDashFigure("search").label);
     // One day since the claim: one bar, named under it, and the same in words.
     const visibility = panel(page, "Interest Signals").locator("figure");
     await expect(visibility.locator("li")).toHaveCount(1);
@@ -292,16 +303,18 @@ test.describe("ComDash", () => {
     );
     await expect(page.getByText(/^#\d+ of \d+ in /)).toHaveCount(0);
     await expect(page.locator(".dv2-ring")).toHaveCount(0);
-    await openTab(page, "Interest Signals");
     await expect(page.getByText("Comparisons start after your first two weeks.")).toBeVisible();
     await expect(page.locator(".cd-tile .cd-d")).toHaveCount(0);
+    await expect(
+      page.locator(".cd-tile", { hasText: comDashFigure("agent-appointments").label }),
+    ).toContainText("0");
+    await openTab(page, "Interest Signals");
     await expect(panel(page, "Visibility by day").locator(".cd-ph")).toHaveText(
       /Since you claimed your profile on Day 1$/,
     );
     await expect(
       page.getByText("An industry shows here once 3 or more of its companies are interested."),
     ).toBeVisible();
-    await expect(page.locator(".cd-tile", { hasText: "Profile saves" })).toContainText("0");
   });
 
   test("Two weeks in: Interest Signals fills every panel and the Overview shows four cards", async ({
@@ -310,33 +323,30 @@ test.describe("ComDash", () => {
     await twoWeeksIn(page);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "AI Lead Agent",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
-    await expect(panel(page, "AI Lead Agent")).toContainText("Preview: after the MVP");
-    await expect(page.locator(".cd-tile")).toHaveCount(0);
+    await expect(panel(page, "AI Lead Agent")).toContainText(
+      "talks to many matching companies at once",
+    );
+    // The five ComDash Figures lead the Overview, each with its change against the week before.
+    await expect(page.locator(".cd-tile .cd-k")).toHaveText(comDashFigures().map((f) => f.label));
+    await expect(page.locator(".cd-tile .cd-d")).toHaveCount(5);
+    const views = page
+      .locator(".cd-tile", { hasText: comDashFigure("views").label })
+      .locator(".cd-d");
+    await expect(views).toContainText("▲");
+    await expect(views).toContainText("4 more than before");
     await expect(page.getByText("Recent wins")).toHaveCount(0);
     await expectAccessible(page);
 
     await openTab(page, "Interest Signals");
     await expect(page.locator(".cd-empty")).toHaveCount(0);
-    await expect(page.locator(".cd-tile .cd-k")).toHaveText([
-      "Search appearances",
-      "Recommendations",
-      "Messages",
-      "Introductions",
-      "Profile views",
-      "Profile saves",
-    ]);
-    // Messages is the tab's Focus panel: the one raised tile among the six.
-    await expect(focusPanel(page)).toHaveCount(1);
-    await expect(focusPanel(page).locator(".cd-k")).toHaveText("Messages");
-    await expect(page.locator(".cd-tile .cd-d")).toHaveCount(6);
-    const messages = page.locator(".cd-tile", { hasText: "Messages" }).locator(".cd-d");
-    await expect(messages).toContainText("▲");
-    await expect(messages).toContainText("1 more than before");
+    await expect(page.locator(".cd-tile")).toHaveCount(0);
     const chart = panel(page, "Visibility by day");
     // One bar or tick for each of the 14 days, and a legend that also reads the latest day.
     await expect(chart.locator(".db-day")).toHaveCount(14);
@@ -371,22 +381,23 @@ test.describe("ComDash", () => {
     await expectAccessible(page);
   });
 
-  test("Interest Signals leads with the Messages tile, in the compact density and the shared parts", async ({
+  test("the ComDash Figures are flat tiles in the sans face, and Interest Signals keeps the compact density and the shared parts", async ({
     page,
   }) => {
     await twoWeeksIn(page);
-    await openTab(page, "Interest Signals");
-    const focus = focusPanel(page);
-    await expect(focus).toHaveCount(1);
-    await expect(focus).toContainText("Messages");
-    // It is raised, and the other five tiles are flat.
+    // Every Figure tile is flat: the Overview's one raised panel is Next action.
     const raised = await page
       .locator(".cd-tile")
       .evaluateAll((tiles) => tiles.map((tile) => getComputedStyle(tile).boxShadow !== "none"));
-    expect(raised).toEqual([false, false, true, false, false, false]);
+    expect(raised).toEqual([false, false, false, false, false]);
     // Figures are in the sans face, and table headers in sentence case.
     const figure = page.locator(".cd-tile .cd-v").first();
     expect(await figure.evaluate((el) => getComputedStyle(el).fontFamily)).not.toContain("Serif");
+    await openTab(page, "Interest Signals");
+    // Interested companies is the tab's Focus panel: its one raised panel.
+    await expect(focusPanel(page)).toHaveCount(1);
+    await expect(focusPanel(page).getByRole("heading")).toHaveText(TWO_WEEKS_HEADING);
+    expect(await surfaceShadow(focusPanel(page))).not.toBe("none");
     const headers = page.getByRole("columnheader");
     await expect(headers).toHaveText(["Company", "Interest Level", "Latest signal", "Action"]);
     const cases = await headers.evaluateAll((cells) =>
@@ -571,11 +582,12 @@ test.describe("ComDash", () => {
     await expect(maple).toBeHidden();
     await expect(rowButton(page, "maple")).toBeFocused();
 
+    // ComMail opens only once connected, so the drawer offers Connect and no Message.
     await rowButton(page, "hapag").click();
-    await drawer(page, "Hapag Kitchen Group")
-      .getByRole("button", { name: "Message Hapag Kitchen Group" })
-      .click();
-    await expect(page).toHaveURL(/\/app\/mail$/);
+    const again = drawer(page, "Hapag Kitchen Group");
+    await expect(again.getByRole("button", { name: /^Message/ })).toHaveCount(0);
+    await again.getByRole("button", { name: "Connect with Hapag Kitchen Group" }).click();
+    await expect(again).toContainText(/Invitation pending|Connected/);
   });
 
   test("the open company stays in the address across a tab change and back", async ({ page }) => {
@@ -658,7 +670,11 @@ test.describe("ComDash", () => {
     await expect(companyRow(page, "pack")).toContainText("New");
     await page.locator(".a-web-nav .nav-link", { hasText: "Leads" }).click();
     await page.locator('[data-lead="pack"] .a-pick').click();
-    await page.locator("#lead-detail").getByRole("button", { name: "Message" }).click();
+    await page
+      .locator("#lead-detail")
+      .getByRole("button", { name: "Connect", exact: true })
+      .click();
+    await page.locator('[data-lead="pack"]').getByRole("button", { name: "Message" }).click();
     await expect(page.locator("textarea[data-draft]")).toHaveValue(/Pacific Pack/);
     await tap(page, "Send");
     await expect(page.locator(".a-msg.them").last()).toBeVisible();
@@ -698,24 +714,20 @@ test.describe("ComDash", () => {
     await expect(terms.getByText("Added to your profile.")).toHaveCount(0);
   });
 
-  test("a message sent from the drawer turns the row's action into Messaged", async ({ page }) => {
+  test("Connect to message in a row asks to connect, and the row reads Connected once accepted", async ({
+    page,
+  }) => {
     await twoWeeksIn(page);
     await openTab(page, "Interest Signals");
     await expect(companyRow(page, "pack")).toContainText("✓ Connected");
-    await rowButton(page, "hapag").click();
-    await drawer(page, "Hapag Kitchen Group")
-      .getByRole("button", { name: "Message Hapag Kitchen Group" })
+    await companyRow(page, "luntian")
+      .getByRole("button", { name: "Connect to message Luntian Foods Inc." })
       .click();
-    await expect(page).toHaveURL(/\/app\/mail$/);
-    const draft = page.locator("textarea[data-draft]");
-    await draft.fill("Thank you for saving our profile. Could we send samples?");
-    await tap(page, "Send");
-    await backToComDash(page);
+    await expect(companyRow(page, "luntian")).toContainText("Connection Request pending");
+    // Luntian's fit is moderate, so it accepts by the next morning.
+    await fromGuide(page, "Next morning");
     await openTab(page, "Interest Signals");
-    await expect(companyRow(page, "hapag")).toContainText("✓ Messaged");
-    await expect(
-      companyRow(page, "hapag").getByRole("button", { name: "Message Hapag Kitchen Group" }),
-    ).toHaveCount(0);
+    await expect(companyRow(page, "luntian")).toContainText("✓ Connected");
   });
 
   test("chips, rows, the fold, gap links and the drawer work from the keyboard", async ({
@@ -749,19 +761,22 @@ test.describe("ComDash", () => {
     await expect(rowButton(page, "hapag")).toBeFocused();
   });
 
-  test("with the AI Assistant off, replying still works", async ({ page }) => {
+  test("with the AI Assistant off, messaging a connected company still works", async ({ page }) => {
     await twoWeeksIn(page);
     await tabRow(page).getByRole("link", { name: "Profile" }).click();
     await page.getByRole("switch", { name: "AI Assistant" }).click();
-    await openTab(page, "Interest Signals");
-    await companyRow(page, "hapag")
-      .getByRole("button", { name: "Message Hapag Kitchen Group" })
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByLabel("Industry, product or need").fill("Pacific Pack");
+    await page
+      .locator("#search-results")
+      .getByRole("button", { name: /Pacific Pack Solutions/ })
       .click();
+    await page.getByRole("button", { name: "Message", exact: true }).click();
     const draft = page.locator("textarea[data-draft]");
     await expect(draft).toHaveValue("");
-    await draft.fill("Hello Hapag team, could we send you samples?");
+    await draft.fill("Hello Pacific Pack team, could we order sample cartons?");
     await tap(page, "Send");
-    await expect(page.locator(".a-msg.me").last()).toContainText("samples");
+    await expect(page.locator(".a-msg.me").last()).toContainText("sample cartons");
   });
 
   test("clearing every task shows You’re all caught up", async ({ page }) => {
@@ -776,12 +791,8 @@ test.describe("ComDash", () => {
     await backToComDash(page);
     const next = panel(page, "Next action");
     await expect(next).toContainText("Luntian Foods Inc. is Hot and hasn’t heard from you");
-    await next.getByRole("button", { name: "Message", exact: true }).click();
-    const draft = page.locator("textarea[data-draft]");
-    await expect(draft).toHaveValue("");
-    await draft.fill("Thank you. We are open to a distribution partnership.");
-    await tap(page, "Send");
-    await backToComDash(page);
+    // ComMail opens once connected, so asking to connect is the one step left.
+    await next.getByRole("button", { name: "Connect to message", exact: true }).click();
     await expect(next).toContainText("You’re all caught up");
     // With nothing waiting it is still the screen's one Focus panel, holding that line alone.
     await expect(focusPanel(page)).toHaveCount(1);
@@ -972,7 +983,9 @@ test.describe("ComDash", () => {
     await expect(companyRow(page, "hapag")).toContainText("Intent score");
     await expect(companyRow(page, "oc-bagwis")).toHaveCount(0);
     await expect(table.getByRole("button", { name: "Unlock on Pro" })).toHaveCount(3);
-    // "Send my agent" is outlined on every row, so no tier adds a second solid button.
+    // "Send my agent" is outlined on every row, so no tier adds a second solid button. The pointer
+    // moves off the table first, so the colour read is not a hover.
+    await page.mouse.move(0, 0);
     await expect(
       page.getByRole("button", { name: "Send my agent to Hapag Kitchen Group" }),
     ).toHaveCSS("background-color", WHITE);
@@ -1125,7 +1138,7 @@ test.describe("ComDash", () => {
   test("the AI Lead Agent and Profile tabs pass axe", async ({ page }) => {
     await twoWeeksIn(page);
     await tabRow(page).getByRole("link", { name: "AI Lead Agent" }).click();
-    await expect(page.getByText("Preview: after the MVP")).toBeVisible();
+    await expect(page.getByText("What should your agent find?")).toBeVisible();
     await expectAccessible(page);
     await tabRow(page).getByRole("link", { name: "Profile" }).click();
     await expect(page.getByText("Company description")).toBeVisible();
@@ -1148,14 +1161,17 @@ test.describe("ComDash", () => {
     });
   }
 
-  test("at 360 pixels the tiles form 2 by 3 and the drawer fills the width", async ({ page }) => {
+  test("at 360 pixels the five Figure tiles sit two to a row and the drawer fills the width", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await twoWeeksIn(page);
-    await openTab(page, "Interest Signals");
     const columns = await page
       .locator(".cd-tiles")
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
     expect(columns).toBe(2);
+    await expect(page.locator(".cd-tile")).toHaveCount(5);
+    await openTab(page, "Interest Signals");
     // Both series show at once: nothing chooses between them.
     await expect(page.getByRole("group", { name: "Chart series" })).toHaveCount(0);
     for (const series of ["0", "1"]) {
@@ -1173,13 +1189,47 @@ test.describe("ComDash", () => {
     await expectAccessible(page);
   });
 
+  test("at 1280 pixels the five Figure tiles share one row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await twoWeeksIn(page);
+    const tops = await page
+      .locator(".cd-tile")
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getBoundingClientRect().top));
+    expect(tops).toHaveLength(5);
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test("on a phone, the Day 1 Overview's Open Matches and Start your agent links are 44 pixels tall", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await claimNewCompany(page);
+    const start = page.getByRole("link", { name: "Start your agent" });
+    await expect(start).toHaveCount(2);
+    for (const link of [
+      page.getByRole("link", { name: "Open Matches" }),
+      start.first(),
+      start.last(),
+    ])
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  });
+
   test("on a phone, Next action comes first and the table becomes cards", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await twoWeeksIn(page);
     // One column, in the order the panels are titled: Next action first.
-    const titles = ["Next action", "Interest Signals", "AI Lead Agent", "Connections", "Profile"];
-    await expect(panelTitles(page)).toHaveText(titles);
-    const boxes = await Promise.all(titles.map((title) => panel(page, title).boundingBox()));
+    const titles = [
+      "Next action",
+      "Recommended companies",
+      "Interest Signals",
+      "AI Lead Agent",
+      "Connections",
+      "Profile",
+    ];
+    await expect(panelTitles(page)).toHaveText([...titles, ...FIGURE_REPORTS]);
+    const boxes = await Promise.all(
+      titles.map((title) => panel(page, new RegExp(`^${title}$`)).boundingBox()),
+    );
     const tops = boxes.map((box) => box?.y ?? 0);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(new Set(boxes.map((box) => box?.x)).size).toBe(1);
@@ -1234,9 +1284,9 @@ test.describe("the chamber of 1,000, with its 100 Example Companies", () => {
     await expect(
       page
         .getByRole("region", { name: "The pilot in figures" })
-        .getByText("Claimed", { exact: true })
+        .getByText("Profiles activated", { exact: true })
         .locator(".."),
-    ).toHaveText("Claimed400 of 1,000");
+    ).toHaveText("Profiles activated400 of 1,000");
     await page.locator("#f-b2").fill("Our next member meeting is on Friday.");
     await tap(page, "Send to 400 claimed members");
     await expect(page.getByText("Sent to 400 members who have claimed.")).toBeVisible();
@@ -1257,14 +1307,22 @@ test.describe("the chamber of 1,000, with its 100 Example Companies", () => {
     // Northline Logistics holds enough points for the list, but it has not claimed its profile.
     await expect(top).not.toContainText("Northline Logistics");
     // The ten names read as a ranking: regular weight, in ink, at the body size.
-    const names = await top.locator(".a-list > * > :first-child").evaluateAll((els) =>
+    const names = await top.locator(".a-list summary > :first-child").evaluateAll((els) =>
       els.map((el) => {
         const style = getComputedStyle(el);
         return `${style.fontWeight} ${style.fontSize}`;
       }),
     );
     expect(names).toEqual(Array.from({ length: 10 }, () => "400 16px"));
-    await expect(top.locator(".a-list > *").first()).toHaveText("1. Kalayaan Foods Inc.123 points");
+    const first = top.locator(".a-list > *").first();
+    await expect(first.locator("summary")).toHaveText("1. Kalayaan Foods Inc.123 points");
+    // Opened, it shows how the points add up, rule by rule.
+    await first.locator("summary").click();
+    const parts = first.getByRole("list", { name: "How Kalayaan Foods Inc. earned 123 points" });
+    await expect(parts).toBeVisible();
+    const pts = await parts.locator("li > :last-child").allInnerTexts();
+    expect(pts.reduce((a, p) => a + Number(p), 0)).toBe(123);
+    await expectAccessible(page);
   });
 
   test("the Team Dashboard names the ECCP pilot and reads 40% claimed within 14 days", async ({
@@ -1309,23 +1367,15 @@ test.describe("the chamber of 1,000, with its 100 Example Companies", () => {
     );
   });
 
-  test("a company that has not claimed is offered no Connect and never replies", async ({
-    page,
-  }) => {
+  test("a company that has not claimed is offered no Connect and no Message", async ({ page }) => {
     await claimNewCompany(page);
     await openProfile(page, "Kahon Corrugated");
     await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
-    await tap(page, "Message");
-    await page.locator("textarea[data-draft]").fill("Hello, could we talk about shipping cartons?");
-    await tap(page, "Send");
-    await expect(page.locator(".a-msg.me")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /^(Message|Connect to message)$/ })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText("You can connect once it claims.")).toBeVisible();
     await fromGuide(page, "Next morning");
-    await fromGuide(page, "Next morning");
-    await openSection(page, "ComMail");
-    await page.locator(".a-li", { hasText: "Kahon" }).click();
-    await expect(page.locator(".a-msg.me")).toHaveCount(1);
-    await expect(page.locator(".a-msg.them")).toHaveCount(0);
-    await expect(page.getByText("Waiting until Kahon Corrugated claims its profile")).toBeVisible();
     await openProfile(page, "Kahon Corrugated");
     await expect(page.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
     await expect(page.getByText("Connection Request sent")).toHaveCount(0);
@@ -1430,7 +1480,8 @@ test.describe("Kalayaan's first export shipment, and basics only before a Claim"
     await page.getByRole("switch", { name: "AI Assistant" }).click();
     await openSection(page, "Leads");
     await lead(page, "nordhavn").locator(".a-pick").click();
-    await detail(page).getByRole("button", { name: "Message", exact: true }).click();
+    await detail(page).getByRole("button", { name: "Connect", exact: true }).click();
+    await lead(page, "nordhavn").getByRole("button", { name: "Message", exact: true }).click();
     const draft = page.locator("textarea[data-draft]");
     await expect(draft).toHaveValue("");
     await expect(page.locator('[data-chip="draft"]')).toHaveCount(0);
@@ -1508,7 +1559,9 @@ test.describe("Kalayaan's first export shipment, and basics only before a Claim"
     await expect(card.locator(".a-fit")).toContainText("77");
     await expect(card).toContainText(NORTHLINE_REASON);
     await expect(card.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
-    await expect(card.getByRole("button", { name: "Message", exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Message", exact: true })).toHaveCount(0);
+    await expect(card).toContainText("You can connect once it does.");
+    await expect(card.getByRole("button", { name: "Skip", exact: true })).toBeVisible();
     await expect(card.getByText("Why it fits")).toHaveCount(0);
     await expect(card.locator(".a-reasons")).toHaveCount(0);
     await expect(card.getByText("What we offer")).toHaveCount(0);
@@ -1531,33 +1584,17 @@ test.describe("Kalayaan's first export shipment, and basics only before a Claim"
     await expectAccessible(page);
   });
 
-  test("a message to a company that has not claimed waits, and the next morning brings no reply", async ({
+  test("a company that has not claimed can't be messaged, before or after the next morning", async ({
     page,
   }) => {
     await claimNewCompany(page);
     await openProfile(page, "Northline Logistics");
-    await tap(page, "Message");
-    await expect(
-      page.getByText(
-        "Northline Logistics hasn’t claimed its profile yet. Your message waits until it does.",
-      ),
-    ).toBeVisible();
-    const draft = page.locator("textarea[data-draft]");
-    await expect(draft).toHaveValue(/works in cold-chain freight in Valenzuela City/);
-    await expect(draft).not.toHaveValue(/chilled goods/);
-    await tap(page, "Send");
-    await expect(page.locator(".a-msg.me")).toHaveCount(1);
-    const waiting = page.getByText("Waiting until Northline Logistics claims its profile");
-    await expect(waiting).toBeVisible();
+    const message = page.getByRole("button", { name: /^(Message|Connect to message)$/ });
+    await expect(message).toHaveCount(0);
+    await expect(page.getByText("You can connect once it claims.")).toBeVisible();
     await fromGuide(page, "Next morning");
-    await openSection(page, "ComMail");
-    const row = page.locator(".a-li", { hasText: "Northline Logistics" });
-    await expect(row).toContainText("Not yet claimed");
-    await row.click();
-    await expect(page.locator(".a-msg.me")).toHaveCount(1);
-    await expect(page.locator(".a-msg.them")).toHaveCount(0);
-    await expect(waiting).toBeVisible();
-    await expect(page.getByText("No reply in 3 days")).toHaveCount(0);
+    await openProfile(page, "Northline Logistics");
+    await expect(message).toHaveCount(0);
   });
 
   test("search marks a company that has not claimed and shows only its basics", async ({
@@ -1601,9 +1638,13 @@ test.describe("Kalayaan's first export shipment, and basics only before a Claim"
     await openProfile(page, "Sari Central Wholesale");
     await expect(profile.getByText("Not yet claimed")).toHaveCount(0);
     await expect(profile).toContainText("Supplies 400 neighborhood stores with packaged snacks.");
-    await expect(profile.getByText("What we offer")).toBeVisible();
-    await expect(profile.getByText("What we’re looking for")).toBeVisible();
+    // Its products and services and people wait for a Connection.
+    await expect(profile.getByText("What we offer")).toHaveCount(0);
+    await expect(profile).toContainText(
+      "Connect to see whom to contact and their products and services.",
+    );
     await expect(connect(page)).toBeVisible();
+    await expectAccessible(page);
   });
 
   test("no company that has not claimed shows as a viewer, searcher or sender", async ({
@@ -1831,9 +1872,14 @@ test.describe("the member's daily screens, each led by one Focus panel", () => {
     const threads = page.locator(".a-li");
     await expect(focus).toHaveCount(1);
     await expect(focus).not.toHaveCSS("box-shadow", "none");
-    await expect(focus.getByLabel("Your message")).toHaveValue(/Thank you for reaching out/);
-    await solid(page, "Send");
+    // The first conversation is with a company not yet connected: readable, with Connect to reply.
+    await expect(focus).toContainText("You can read this conversation.");
+    await expect(focus.getByLabel("Your message")).toHaveCount(0);
+    await solid(page, "Connect to message");
     expect(await surfaceShadow(threads.first())).toBe("none");
+    await threads.filter({ hasText: "Maple Bay Grocers" }).click();
+    await expect(focus.getByLabel("Your message")).toBeVisible();
+    await solid(page, "Send");
     await expect(focus.locator(".a-li")).toHaveCount(0);
 
     // With the AI Assistant off the reply box is empty, shows its templates, and still leads.
@@ -1937,7 +1983,7 @@ test.describe("the member's daily screens, each led by one Focus panel", () => {
     // The list on a phone is flat, with no thread or lead raised but the one chosen.
     await openScreen(page, "ComMail");
     await expect(focus).toHaveCount(0);
-    await page.locator(".a-li", { hasText: "Luntian" }).click();
+    await page.locator(".a-li", { hasText: "Maple Bay Grocers" }).click();
     await inset();
     await expect(focus.getByLabel("Your message")).toBeVisible();
     await tap(page, "Back to ComMail");
@@ -1954,7 +2000,7 @@ test.describe("the member's daily screens, each led by one Focus panel", () => {
     await above("Success wall", "Monthly top companies");
   });
 
-  test("a very long company name at 360 pixels wraps inside its card and its row in ComMail", async ({
+  test("a very long company name at 360 pixels wraps inside its search row and its profile", async ({
     page,
   }) => {
     const NAME = "Sterling Rivera Insurance Brokers";
@@ -1968,36 +2014,15 @@ test.describe("the member's daily screens, each led by one Focus panel", () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await claimNewCompany(page);
     await openSearch(page, "insurance");
-    await results(page)
-      .getByRole("button", { name: new RegExp(NAME) })
-      .click();
-    await tap(page, "Message");
-    // The open conversation: the name, its tag and the line that says the message waits.
-    const focus = focusPanel(page);
-    const head = focus.getByRole("button", { name: new RegExp(`^${NAME}`) });
-    await expect(head).toContainText("Not yet claimed");
-    await inside(head, focus);
-    await inside(
-      focus.getByText(`${NAME} hasn’t claimed its profile yet.`, { exact: false }),
-      focus,
-    );
-    await noSidewaysScroll(page);
-    await focus.getByLabel("Your message").fill("Hello. Could you quote for product liability?");
-    await tap(page, "Send");
-    const held = focus.getByText(`Waiting until ${NAME} claims its profile`);
-    await expect(held).toBeVisible();
-    await inside(held, focus);
-    await noSidewaysScroll(page);
-    // Its row in the list: the name wraps onto a second line and stays inside the row.
-    await tap(page, "Back to ComMail");
-    const row = page.getByRole("button", { name: new RegExp(`^${NAME}`) });
-    const name = row.getByText(NAME, { exact: true });
-    await inside(name, row);
-    const lines = await name.evaluate(
-      (el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
-    );
-    expect(Math.round(lines)).toBe(2);
+    const row = results(page).getByRole("button", { name: new RegExp(NAME) });
+    await inside(row.getByText(NAME, { exact: false }), row);
     await expect(row).toContainText("Not yet claimed");
+    await noSidewaysScroll(page);
+    await row.click();
+    // Its profile: the name and the line that says it can connect once it claims.
+    const profile = page.locator(".w-read");
+    await inside(profile.getByRole("heading", { name: NAME }), profile);
+    await inside(profile.getByText("You can connect once it claims.", { exact: false }), profile);
     await noSidewaysScroll(page);
   });
 
@@ -2013,8 +2038,9 @@ test.describe("the member's daily screens, each led by one Focus panel", () => {
     await tabTo(page, main("Add photo"));
     await openScreen(page, "Leads");
     await tabTo(page, main("Skip"));
+    // The first conversation waits for a Connection, so its main action is Connect to message.
     await openScreen(page, "ComMail");
-    await tabTo(page, main("Send"));
+    await tabTo(page, main("Connect to message"));
     await openScreen(page, "Asks");
     await tabTo(page, main("Post ask"));
     await openScreen(page, "Wins");
@@ -2252,12 +2278,12 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(focusPanel(page).getByText(/^1st: \d+$/)).toBeVisible();
   });
 
-  test("the AI Lead Agent preview: the Mandate form is the raised panel with Start the agent as its one solid button, and the tag stays", async ({
+  test("the AI Lead Agent preview: the Mandate form is the raised panel with Start the agent as its one solid button, with no after-MVP tag", async ({
     page,
   }) => {
     await twoWeeksIn(page);
     await openFromGuide(page, "AI Lead Agent preview", "AI Lead Agent");
-    await expect(page.locator("main").getByText("Preview: after the MVP")).toBeVisible();
+    await expect(page.locator("main").getByText("Preview: after the MVP")).toHaveCount(0);
     const form = focusPanel(page);
     await expect(form.getByRole("heading", { name: "What should your agent find?" })).toBeVisible();
     expect(await surfaceShadow(form.getByRole("heading"))).not.toBe("none");
@@ -2271,14 +2297,13 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(types.nth(1)).toHaveAttribute("aria-pressed", "true");
     await expect(types.first()).toHaveAttribute("aria-pressed", "false");
 
-    // During the run nothing is raised, and a gate's Approve is the one solid button.
+    // During the run nothing is raised, and an approval's Approve is the one solid button.
     await tap(page, "Start the agent");
-    await tap(page, "Play to next gate");
+    await tap(page, "Play to the next approval");
     await expect(page.getByText("Waiting for your approval", { exact: true })).toBeVisible();
-    await expect(page.locator("main").getByText("Preview: after the MVP")).toBeVisible();
     await expect(focusPanel(page)).toHaveCount(0);
     await solid(page, "Approve");
-    for (const name of ["Decline", "Next step", "Play to next gate"]) {
+    for (const name of ["Decline", "Next round", "Play to the next approval"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCSS(
         "background-color",
         WHITE,
@@ -2451,7 +2476,7 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(heading(page, "AI Lead Agent")).toBeVisible();
     await tabTo(page, page.getByRole("button", { name: "Start the agent" }));
     await page.keyboard.press("Enter");
-    await tabTo(page, page.getByRole("button", { name: "Play to next gate" }));
+    await tabTo(page, page.getByRole("button", { name: "Play to the next approval" }));
     await page.keyboard.press("Enter");
     await tabTo(page, page.getByRole("button", { name: "Approve", exact: true }));
     await openFromGuide(page, "ComLinked team dashboard", "Team dashboard");
@@ -2484,7 +2509,7 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await openFromGuide(page, "AI Lead Agent preview", "AI Lead Agent");
     await expectStill(page);
     await tap(page, "Start the agent");
-    await tap(page, "Play to next gate");
+    await tap(page, "Play to the next approval");
     await expect(page.getByText("Waiting for your approval", { exact: true })).toBeVisible();
     await expectStill(page);
     await openFromGuide(page, "ComLinked team dashboard", "Team dashboard");
@@ -2631,7 +2656,9 @@ test.describe("the account menu, on a phone", () => {
     await noSidewaysScroll(page);
   });
 
-  test("a full page load brings back the four people and their roles", async ({ page }) => {
+  test("a full page load starts a newly claimed company again: Ana as primary admin, no backup yet", async ({
+    page,
+  }) => {
     await openPeople(page);
     await personRow(page, "Marco Dizon")
       .getByRole("button", { name: "Make primary admin" })
@@ -2639,8 +2666,9 @@ test.describe("the account menu, on a phone", () => {
     await page.getByRole("button", { name: "Remove Liza Manalo" }).click();
     await page.reload();
     await expect(heading(page, PEOPLE_HEADING)).toBeVisible();
-    await expect(page.locator("main li")).toHaveCount(4);
+    await expect(page.locator("main li")).toHaveCount(3);
     await expect(personRow(page, "Ana Reyes")).toContainText("Owner · Primary admin");
+    await expect(personRow(page, "Marco Dizon")).toHaveCount(0);
   });
 });
 
@@ -2846,11 +2874,17 @@ for (const [device, viewport] of [
     }) => {
       await twoWeeksIn(page);
       await openProfile(page, "Hapag Kitchen Group");
-      await expect(peopleSection(page)).toContainText("People show once you’re connected.");
+      await expect(page.locator(".w-read")).toContainText(
+        "Connect to see whom to contact and their products and services.",
+      );
+      await expect(peopleSection(page)).toHaveCount(0);
       await expect(peopleSection(page).locator("li")).toHaveCount(0);
       await openProfile(page, "Buhay");
       await expect(page.getByText("Connection Request sent")).toBeVisible();
-      await expect(peopleSection(page)).toContainText("People show once you’re connected.");
+      await expect(page.locator(".w-read")).toContainText(
+        "Connect to see whom to contact and their products and services.",
+      );
+      await expect(peopleSection(page)).toHaveCount(0);
       await openProfile(page, "Northline Logistics");
       await expect(peopleSection(page)).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Ask for contact details/ })).toHaveCount(0);
@@ -2859,7 +2893,10 @@ for (const [device, viewport] of [
     test("a connected Company with no people listed says so", async ({ page }) => {
       await twoWeeksIn(page);
       await openProfile(page, "Lakbay Hotels");
-      await expect(peopleSection(page)).toContainText("People show once you’re connected.");
+      await expect(page.locator(".w-read")).toContainText(
+        "Connect to see whom to contact and their products and services.",
+      );
+      await expect(peopleSection(page)).toHaveCount(0);
       await page.getByRole("button", { name: "Accept", exact: true }).click();
       await expect(page.getByText("Connected to your company")).toBeVisible();
       await expect(peopleSection(page)).toContainText("No people listed yet.");

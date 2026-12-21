@@ -92,7 +92,8 @@ function DrawerBody({
       <p className="cd-note">You see the company, not the person.</p>
       {row.actionable ? (
         <div className="a-acts">
-          <InterestAction row={row} />
+          {/* Connect is the drawer's one way to reach an unconnected company. */}
+          {row.status ? <InterestAction row={row} /> : null}
           {row.status === "Connected" ? null : <ConnectAction company={c} />}
         </div>
       ) : null}

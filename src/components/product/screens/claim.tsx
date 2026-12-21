@@ -8,8 +8,7 @@ import { noteClaimFinished } from "@/components/product/staged-arrival";
 import { TwoPanel } from "@/components/product/two-panel";
 import { useSimulation } from "@/components/product/use-simulation";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { act, cap, firstMatches } from "@/services/comlinked";
+import { act, cap, CLAIM_SIGN_IN, firstMatches } from "@/services/comlinked";
 
 function Welcome({
   title,
@@ -44,14 +43,16 @@ function Welcome({
   );
 }
 
-/** Finishes the claim and opens the day-one Matches, which arrive one after another this once. */
+/** Finishes the claim and opens ComDash's Overview. The day-one Matches arrive one after another
+ * the first time Matches opens after it. */
 function finishClaim() {
   noteClaimFinished();
   act.claimFinish();
 }
 
-// A2 A3: the personal claim link, the profile check and easy sign-in. On the Pilot Preview's
-// claim Stop, the message carrying that link comes first. The white action panel leads each step.
+// A2 A3: the personal claim link, the profile check and easy sign-in, Google or an emailed link.
+// On the Pilot Preview's claim Stop, the message carrying that link comes first and opens the
+// profile check. The white action panel leads each step.
 export function Claim() {
   const S = useSimulation();
   const [authorized, setAuthorized] = useState(false);
@@ -84,7 +85,7 @@ export function Claim() {
     return (
       <Welcome
         title="Check your company profile"
-        sub="We built this draft from your website, Facebook page and public directory listings."
+        sub="We built this draft from your website and public directory listings."
       >
         <div className="a-co a-static">
           <Mono c={m} own cls="lg" />
@@ -117,49 +118,18 @@ export function Claim() {
       </Welcome>
     );
   }
-  if (S.claimSub === "email") {
-    return (
-      <Welcome title="Check your work email" named>
-        <p className="a-why">
-          We sent a sign-in link to <b>ana@kalayaanfoods.example</b>.
-        </p>
-        <Btn cls="block" onClick={finishClaim}>
-          Open the sign-in link
-        </Btn>
-      </Welcome>
-    );
-  }
-  if (S.claimSub === "otp") {
-    return (
-      <Welcome title="Enter your one-time code" named>
-        <div className="a-auth">
-          <label className="a-label" htmlFor="otp">
-            Code sent to +63 917 555 0142
-          </label>
-          <Input className="a-input" id="otp" inputMode="numeric" defaultValue="482913" />
-        </div>
-        <Btn cls="block" onClick={finishClaim}>
-          Verify and continue
-        </Btn>
-        <p className="a-small">The number and code are examples.</p>
-      </Welcome>
-    );
-  }
   return (
-    <Welcome title="Sign in" sub="No password to remember on your phone." named>
+    <Welcome
+      title="Sign in"
+      sub="Your claim link came to your work email, so either way you’re in."
+      named
+    >
       <div className="a-stack a-auth">
-        <Btn cls="o block" onClick={finishClaim}>
-          Continue with Google
-        </Btn>
-        <Btn cls="o block" onClick={finishClaim}>
-          Continue with Facebook
-        </Btn>
-        <Btn cls="block" onClick={() => act.claimSub("email")}>
-          Email me a sign-in link
-        </Btn>
-        <Btn cls="g block" onClick={() => act.claimSub("otp")}>
-          Use my mobile number
-        </Btn>
+        {CLAIM_SIGN_IN.map((option) => (
+          <Btn key={option} cls="o block" onClick={finishClaim}>
+            {option}
+          </Btn>
+        ))}
       </div>
     </Welcome>
   );

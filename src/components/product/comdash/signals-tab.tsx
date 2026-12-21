@@ -7,15 +7,13 @@ import { InterestFunnel } from "@/components/product/comdash/interest-funnel";
 import { InterestedCompanies } from "@/components/product/comdash/interested-companies";
 import { SearchTermsPanel } from "@/components/product/comdash/search-terms";
 import { SignalDrawer } from "@/components/product/comdash/signal-drawer";
-import { TopNumbers } from "@/components/product/comdash/top-numbers";
 import { VisibilityChart } from "@/components/product/comdash/visibility-chart";
 
-/** The Interest Signals tab, in the prototype's order: numbers, trends, companies and insights. It
- * is all data panels, so the whole tab takes the compact density. */
+/** The Interest Signals tab, in the prototype's order: trends, companies and insights. The ComDash
+ * Figures sit on the Overview. It is all data panels, so the whole tab takes the compact density. */
 export function SignalsTab() {
   return (
     <div className="cd-signals" data-density="compact">
-      <TopNumbers />
       <div className="cd-row2">
         <VisibilityChart />
         <InterestFunnel />

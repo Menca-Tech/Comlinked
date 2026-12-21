@@ -1,6 +1,7 @@
 "use client";
 
 import { ClaimMark } from "@/components/product/claim-mark";
+import { DegreeTag } from "@/components/product/degree-tag";
 import { BasicsLine, Mono, PageHead, Panel } from "@/components/product/shared";
 import { useSimulation } from "@/components/product/use-simulation";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ function ResultRow({ rank, row }: { rank: number; row: SearchRow }) {
           )}
         </small>
         {source ? <ClaimMark c={source} /> : null}
+        {source ? <DegreeTag c={source} /> : null}
       </span>
       {row.me ? <span className="a-li-r">Your company</span> : null}
     </>

@@ -4,7 +4,9 @@ import type { AnimationEvent, ReactNode } from "react";
 import { Check, Clock } from "lucide-react";
 
 import { ClaimMark } from "@/components/product/claim-mark";
+import { DegreeTag } from "@/components/product/degree-tag";
 import { focusPanel } from "@/components/product/focus-panel";
+import { MessageButton } from "@/components/product/message-button";
 import {
   BasicsLine,
   Btn,
@@ -23,7 +25,16 @@ import {
 import { useIsDesktop, useSimulation } from "@/components/product/use-simulation";
 import { cn } from "@/lib/utils";
 import type { Company, ConnStatus } from "@/services/comlinked";
-import { act, CAT, co, fit, matchReason, publicView, selectedLead } from "@/services/comlinked";
+import {
+  act,
+  CAT,
+  co,
+  fit,
+  matchReason,
+  profileView,
+  publicView,
+  selectedLead,
+} from "@/services/comlinked";
 
 /** A Lead's turn in a staged arrival, for the element that arrives: its place in the order, and
  * a delay of one beat for each turn before it. Nothing when the arrival is not staged. */
@@ -36,24 +47,27 @@ function LeadHead({ c, markCls }: { c: Company; markCls?: string }) {
   return (
     <div className="a-between">
       <CoBtn c={c} cls={markCls} />
-      <FitMark score={fit(c).score} />
+      <span className="a-row">
+        <DegreeTag c={c} />
+        <FitMark score={fit(c).score} />
+      </span>
     </div>
   );
 }
 
-/** Connect, Message and Skip. Connect waits until the Company has claimed its profile. */
+/** Connect and Skip until the two are connected; a Lead that has not claimed can only be
+ * skipped, since it can't connect or receive messages yet. */
 function LeadActions({ c }: { c: Company }) {
   const claimed = publicView(c).claimed;
   return (
     <>
       {claimed ? null : (
-        <p className="a-small">A message waits until {c.name} claims its profile.</p>
+        <p className="a-small">
+          {c.name} hasn’t claimed its profile yet. You can connect once it does.
+        </p>
       )}
       <div className="a-acts a-lead-actions">
         {claimed ? <Btn onClick={() => act.connect(c.id)}>Connect</Btn> : null}
-        <Btn cls={claimed ? "o" : undefined} onClick={() => act.message(c.id)}>
-          Message
-        </Btn>
         <Btn cls="g" onClick={() => act.skip(c.id)}>
           Skip
         </Btn>
@@ -82,7 +96,7 @@ function LeadCard({ c, turn }: { c: Company; turn?: number }) {
 
 /** The selected Lead in full, inside the Focus panel beside the list on a laptop. */
 function LeadDetail({ c }: { c: Company }) {
-  const view = publicView(c);
+  const view = profileView(c);
   return (
     <article className="a-lead-open" id="lead-detail">
       <LeadHead c={c} markCls="lg" />
@@ -94,7 +108,7 @@ function LeadDetail({ c }: { c: Company }) {
             <ReasonList c={c} />
           </div>
           <MutualLine c={c} />
-          <OfferSeek c={view} />
+          {view.products ? <OfferSeek c={view.products} /> : null}
         </>
       ) : null}
       <LeadActions c={c} />
@@ -111,11 +125,7 @@ function leadOutcome(c: Company, conn: ConnStatus | undefined, action: string | 
           Connected
         </St>
       ),
-      tail: (
-        <Btn cls="g sm" onClick={() => act.message(c.id)}>
-          Message
-        </Btn>
-      ),
+      tail: <MessageButton c={c} cls="g sm" />,
     };
   }
   if (conn === "pending") {

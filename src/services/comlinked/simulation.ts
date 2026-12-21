@@ -1,5 +1,7 @@
 // The ComLinked product simulation: state, engine and actions, ported from the
 // HTML mockup (docs/mockup/source/app.js). Browser-held by design; see docs/adr/0010.
+import { z } from "zod";
+
 import { CHAMBER } from "@/services/comlinked/chamber";
 import {
   ABOUT_DEFAULT,
@@ -12,6 +14,7 @@ import {
   EDGES,
   FULL_BOOST_AT,
   INDUSTRY,
+  KALAYAAN_BACKUP,
   KALAYAAN_LOGO,
   KALAYAAN_PEOPLE,
   KALAYAAN_WEBSITE,
@@ -41,11 +44,12 @@ import type {
   ActivityRow,
   ActivityViewData,
   AgentCandidate,
+  AgentApproval,
   AgentRun,
-  AgentStep,
   AiField,
   Ask,
   ClaimMessageContent,
+  ComDashFigure,
   Company,
   ConnectionItem,
   ConnectionItemKind,
@@ -53,6 +57,7 @@ import type {
   ContactRequest,
   CountRow,
   DashAlert,
+  FigureRow,
   Funnel,
   InterestedCompany,
   InterestLevel,
@@ -80,6 +85,8 @@ import type {
   PlanView,
   PreviewStop,
   ProfileField,
+  PointsPart,
+  ProfileView,
   PublicView,
   RuleKey,
   SearchTerm,
@@ -99,7 +106,6 @@ import type {
   Thread,
   TimelineEntry,
   ToastAction,
-  TopNumber,
   VisibilityDay,
   WeeklyAlert,
   Win,
@@ -212,6 +218,30 @@ export function publicView(c: Company): PublicView {
     ? { ...basics, claimed: true, description: c.why, offer: c.offer, seek: c.seek }
     : { ...basics, claimed: false };
 }
+/** A profile as Kalayaan Foods sees it: its products and services only once the two are
+ * connected. Search still reads the public view, so what Kalayaan can find doesn't change. */
+export function profileView(c: Company): ProfileView {
+  const view = publicView(c);
+  if (!view.claimed) return view;
+  const { offer, seek, ...rest } = view;
+  return { ...rest, products: canMessage(c.id) ? { offer: offer, seek: seek } : null };
+}
+/** Whether Kalayaan Foods can write to a Company: ComMail is open only between connected
+ * Companies. Threads that already exist stay readable either way. */
+export function canMessage(id: string) {
+  return S.conn[id] === "connected";
+}
+/** Why Kalayaan Foods can't write to a Company yet, for the toast that refuses it. */
+function whyNoMessage(id: string) {
+  const c = co(id);
+  if (!hasClaimed(id))
+    return c.name + " hasn’t claimed its profile yet, so it can’t connect or receive messages.";
+  if (S.conn[id] === "pending")
+    return "Your Connection Request to " + c.name + " is pending. You can message once it accepts.";
+  return (
+    "Connect with " + c.name + " to message it. ComMail is open only between connected companies."
+  );
+}
 /** Whether a message Kalayaan Foods sent a Company is waiting for it to claim its profile. */
 export function waitingForClaim(coId: string) {
   return (
@@ -271,13 +301,16 @@ function toast(msg: string, kicker?: string, action?: ToastAction) {
   if (!preparingStop) handlers.toast(msg, kicker, action);
 }
 
+/** The ways to sign in at the end of a Claim. The claim link came to the verified work email, so
+ * either one finishes the Claim with no further step. */
+export const CLAIM_SIGN_IN = ["Continue with Google", "Email me a sign-in link"] as const;
+
 /** The day Kalayaan Foods claims in its story, which the Demo starts on. */
 const STORY_CLAIM_DAY = 1;
 function fresh(): SimState {
   return {
     claimed: false,
     claimStep: 0,
-    claimSub: null,
     claimMessageShown: false,
     me: {
       name: "Kalayaan Foods Inc.",
@@ -355,6 +388,7 @@ function fresh(): SimState {
     notes: [],
     log: [],
     agent: null,
+    agentHistory: [],
     handoffs: {},
     team: {
       tab: "pilot",
@@ -397,6 +431,7 @@ function fresh(): SimState {
     exploring: false,
     sideStepShown: false,
     contactRequests: [],
+    backupPromptDismissed: false,
     agentLeft: {
       free: PLAN_VIEWS.free.agent?.left ?? 0,
       growth: PLAN_VIEWS.growth.agent?.left ?? 0,
@@ -529,6 +564,18 @@ export function primaryAdmin(): Person {
 /** The backup admin, or null once the primary admin has removed them. */
 export function backupAdmin(): Person | null {
   return personWith("backup") ?? null;
+}
+/** Who a Company names as its backup admin: a name, a job title and a work email. */
+export const backupAdminSchema = z.object({
+  name: z.string().trim().min(1, "Enter their name"),
+  title: z.string().trim().min(1, "Enter their job title"),
+  email: z.string().trim().email("Enter a valid work email"),
+});
+export type BackupAdminInput = z.infer<typeof backupAdminSchema>;
+/** Whether ComDash asks the Company to name a backup admin: from its second visit, the morning
+ * after the claim or later, while it has none, until it is dismissed. Never during the claim. */
+export function backupPromptShown() {
+  return S.claimed && S.day > S.joined && !backupAdmin() && !S.backupPromptDismissed;
 }
 /** The person the Demo is signed in as: Ana Reyes, whichever admin she is. */
 export function signedIn(): Person {
@@ -1184,6 +1231,7 @@ export function seedTwoWeeks() {
   m.projects = ["Private-label chips for a Quezon City grocer"];
   m.logo = KALAYAAN_LOGO;
   m.lastUpdate = 8;
+  m.people.splice(1, 0, { ...KALAYAAN_BACKUP });
   S.lists[13] = ["bayan", "sari", "hapag", "kainan", "malaya"];
   S.conn = { nordhavn: "connected", maple: "connected", pack: "connected", tala: "connected" };
   // The morning after Day 1's Connections, Nordhavn asked Ana for her details and Maple Bay Grocers
@@ -1219,9 +1267,11 @@ export function seedTwoWeeks() {
   sig("tindahan", "search", 12, "polvoron");
   sig("malaya", "intro", 12);
   sig("pack", "messaged", 11);
+  sig("pack", "recommended", 11);
   sig("hapag", "viewed", 11);
   sig("palengke", "search", 10, "frozen lumpia");
   sig("maple", "saved", 9);
+  sig("maple", "recommended", 9);
   sig("nordhavn", "messaged", 9);
   sig("maple", "viewed", 8);
   sig("kainan", "search", 7, "frozen lumpia");
@@ -1335,6 +1385,7 @@ export function seedTwoWeeks() {
     day: FIRST_DEAL_DAY,
   };
   S.wall = [firstShipment];
+  S.agentHistory = [agentRunTwoWeeksIn()];
   S.lastWin = firstShipment;
   const earlierAsk = makeAsk("Looking for a packaging supplier in QC");
   earlierAsk.resp = 2;
@@ -1392,6 +1443,27 @@ export function seedTwoWeeks() {
   notify("digest", null, cap(digestLine()));
   const a = attention();
   engineLog("Overnight attention: " + a.total, attentionReason(a) + ".");
+}
+/** The day, two weeks in, Kalayaan Foods' agent ran for a supplier and booked a meeting. */
+const AGENT_RUN_DAY = 11;
+/** The agent run Kalayaan Foods finished two weeks in, as the agent screen would leave it: both
+ * approvals given, every talk played, and an appointment booked with the top of the Shortlist. */
+function agentRunTwoWeeksIn(): AgentRun {
+  const run = agentRunFor("supplier", AGENT_TYPES.supplier?.need ?? "");
+  const finished: AgentRun = {
+    ...run,
+    day: AGENT_RUN_DAY,
+    round: AGENT_ROUNDS,
+    decisions: { pricing: "approve", schedule: "approve" },
+  };
+  const top = agentOffer(finished)[0];
+  return top
+    ? {
+        ...finished,
+        pick: { count: 1, ids: [top.id] },
+        booked: [{ id: top.id, when: AGENT_SLOTS[0]! }],
+      }
+    : finished;
 }
 export function ensureThread(cid: string) {
   let t = threadFor(cid);
@@ -1811,6 +1883,32 @@ function countIn(counts: StatusCount[], status: MemberStatus) {
   );
 }
 /** How many of the chamber's members had claimed by a day, today unless one is given. */
+/** Connections between members on a day: each pair of named members, both activated, linked in
+ * the network once, plus Kalayaan Foods' own once it has activated. Named, so not scaled. */
+export function memberConnections(day = S.day) {
+  const pairs = new Set<string>();
+  Object.keys(NEIGHBORS).forEach(function (id) {
+    if (!hasClaimed(id, day)) return;
+    (NEIGHBORS[id] || []).forEach(function (n) {
+      if (n !== "me" && hasClaimed(n, day)) pairs.add([id, n].sort().join("|"));
+    });
+  });
+  return pairs.size + (hasClaimed("me", day) ? connected().length : 0);
+}
+/** Members who have used their agent by a day: Kalayaan Foods once it has run its own, and every
+ * member whose agent talked with it in a run. */
+export function agentUsers(day = S.day) {
+  const users = new Set<string>();
+  S.agentHistory.forEach(function (run) {
+    if (run.day > day) return;
+    users.add("me");
+    if (run.round)
+      run.engaged.forEach(function (c) {
+        users.add(c.id);
+      });
+  });
+  return users.size;
+}
 export function chamberClaimed(day = S.day) {
   return CHAMBER.size - countIn(chamberCounts(day), "Not yet claimed");
 }
@@ -1840,7 +1938,7 @@ export function activityView(): ActivityViewData {
   return {
     day: day,
     tiles: [
-      { key: "claimed", label: "Claimed", value: chamberClaimed(day), of: CHAMBER.size },
+      { key: "claimed", label: "Profiles activated", value: chamberClaimed(day), of: CHAMBER.size },
       { key: "active", label: "Active", value: countIn(counts, "Active"), of: null },
       {
         key: "needIntro",
@@ -1848,8 +1946,13 @@ export function activityView(): ActivityViewData {
         value: countIn(counts, "Needs an intro"),
         of: null,
       },
-      { key: "deals", label: "Deals confirmed", value: dealsConfirmed(day), of: null },
-      { key: "wins", label: "Wins posted", value: successWall(day).length, of: null },
+      {
+        key: "connections",
+        label: "Connections between members",
+        value: memberConnections(day),
+        of: null,
+      },
+      { key: "agent", label: "Members using their agent", value: agentUsers(day), of: null },
     ],
     memberCount: CHAMBER.size,
     exampleCount: rows.length,
@@ -1989,286 +2092,166 @@ export function agentRunFor(type: string, need: string): AgentRun {
           return a + v;
         }, 0),
         status: status,
+        gains: [],
       };
     })
     .sort(function (a, b) {
       return b.desk - a.desk;
     });
-  const top = scored
+  const engaged = scored
     .filter(function (c) {
       return c.status === "agent" && !co(c.id).silent;
     })
-    .slice(0, 3);
-  top.forEach(function (c, i) {
-    c.cat7 = i === 1 ? 6 : 4;
+    .slice(0, AGENT_ENGAGE_LIMIT);
+  engaged.forEach(function (c, i) {
+    c.gains = talkGains(i);
   });
   return {
+    day: S.day,
     type: type,
     need: need,
     cands: scored,
-    top: top,
-    chosen: top[0] || null,
-    shown: 3,
+    engaged: engaged,
+    round: 0,
     decisions: {},
-    tab: "report",
-    booked: false,
+    pick: { count: null, ids: [] },
+    booked: [],
   };
 }
-export function agentFinal(A: AgentRun) {
-  const q = A.decisions.a === "approve" ? 9 : 3;
-  return { q: q, total: A.chosen!.desk + q };
-}
-export function bandOf(n: number) {
-  return n >= 75 ? "Book" : n >= 60 ? "Nurture" : "Drop";
-}
-export function agentSteps(A: AgentRun): AgentStep[] {
-  const m = S.me,
-    T = AGENT_TYPES[A.type]!,
-    steps: AgentStep[] = [],
-    elig = A.cands.filter(function (c) {
-      return c.status === "agent";
-    }).length;
-  let mins = 8 * 60;
-  const at = function (step: number) {
-    mins += step;
-    return (
-      String(Math.floor(mins / 60)).padStart(2, "0") + ":" + String(mins % 60).padStart(2, "0")
-    );
-  };
-  const add = function (
-    st: number,
-    who: AgentStep["who"],
-    x: string,
-    extra?: Partial<AgentStep> | null,
-    step?: number,
-  ) {
-    steps.push(
-      Object.assign({ st: st, who: who, x: x, t: at(step == null ? 1 : step) }, extra || {}),
-    );
-  };
-  add(
-    0,
-    "sys",
-    "Mandate active: " +
-      T.label.toLowerCase() +
-      " match. " +
-      A.need +
-      ". Approver: " +
-      approver() +
-      ".",
-    null,
-    0,
-  );
-  add(
-    1,
-    "sys",
-    "Searched your chamber network. " +
-      A.cands.length +
-      " compan" +
-      (A.cands.length === 1 ? "y" : "ies") +
-      " matched; " +
-      elig +
-      " passed the knock-out check.",
-    null,
-    30,
-  );
-  if (A.cands.length)
-    add(
-      2,
-      "short",
-      "Desk scores out of 90." +
-        (A.top.length ? " The agent engages the top " + A.top.length + " in parallel." : ""),
-      null,
-      11,
-    );
-  if (!A.chosen) {
-    add(
-      2,
-      "sys",
-      "No company can be engaged for this mandate. Name a product or service to reach more companies.",
-    );
-    return steps;
-  }
-  const c = co(A.chosen.id),
-    who = m.name,
-    them = c.name;
-  add(
-    3,
-    "mine",
-    "Hi, I’m the ComLinked AI agent for " +
-      who +
-      ", a chamber member in " +
-      m.city +
-      ". I’m reaching out on their behalf about this need: " +
-      A.need +
-      ". Is " +
-      them +
-      " open to inquiries in that area?",
-    { ty: "INTRO" },
-    21,
-  );
-  add(
-    3,
-    "them",
-    "Hello, I’m the AI agent for " + them + ". Yes, that is within my mandate. " + cap(T.q),
-    { ty: "MANDATE_CHECK" },
-  );
-  add(4, "mine", who + " is ready to move within the next 8 weeks. " + cap(T.backQ), {
-    ty: "QUALIFY_Q",
+
+/** How many companies the agent talks to at once. */
+export const AGENT_ENGAGE_LIMIT = 15;
+/** How many rounds each talk takes, from the first message to being ready to meet. */
+export const AGENT_ROUNDS = 6;
+/** How many of the best candidates the agent offers to meet. */
+export const AGENT_OFFER = 3;
+/** The approvals a person gives, each before the round it lets the agent play. */
+export const AGENT_APPROVALS: {
+  key: AgentApproval;
+  before: number;
+  heading: string;
+  why: string;
+}[] = [
+  {
+    key: "pricing",
+    before: 2,
+    heading: "Share your pricing?",
+    why: "The companies ask for indicative pricing before they can say whether volumes and terms work. Nothing is shared unless you approve.",
+  },
+  {
+    key: "schedule",
+    before: 4,
+    heading: "Share your schedule?",
+    why: "To propose meetings, the agent shares the times you're free next week. Nothing is shared unless you approve.",
+  },
+];
+/** The talk rank whose company confirms capacity in round three and rises to the top. */
+const CAPACITY_RANK = 3;
+/** The round in which that company confirms capacity. */
+const CAPACITY_ROUND = 2;
+/** Each engaged candidate's qualification points per round, out of 10 in all. The company at
+ * CAPACITY_RANK earns most of its points at once when it confirms capacity; the others earn a
+ * point in most rounds. */
+function talkGains(rank: number) {
+  return Array.from({ length: AGENT_ROUNDS }, function (_, r) {
+    if (rank === CAPACITY_RANK) return r === CAPACITY_ROUND ? 6 : r < AGENT_ROUNDS - 1 ? 1 : 0;
+    return r < AGENT_ROUNDS - 1 && (rank + r) % 3 !== 0 ? 1 : 0;
   });
-  add(4, "them", T.a + " Indicative and non-binding.", { ty: "QUALIFY_A", tier: 1 });
-  add(4, "them", T.confQ, { ty: "QUALIFY_Q" });
-  add(
-    5,
-    "mine",
-    "That is confidential for " +
-      who +
-      ", so I’ve asked " +
-      signedIn().name +
-      " for approval to share it. I’ll come back today.",
-    { ty: "DISCLOSURE_PENDING" },
-  );
-  add(
-    5,
-    "gate",
-    "Your agent wants to share " + T.conf + " with " + them + ".",
-    { gate: "a", h: "Gate A: share confidential information?" },
-    0,
-  );
-  if (!A.decisions.a) return steps;
-  if (A.decisions.a === "approve") {
-    add(
-      5,
-      "mine",
-      "Thanks for waiting. I’m approved to share " +
-        T.conf +
-        ". Indicative and non-binding. Does that work on your side?",
-      { ty: "DISCLOSURE_GRANT", tier: 2 },
-      150,
-    );
-    add(
-      5,
-      "them",
-      "That is within our range. To be clear, I can’t make binding commitments.",
-      { ty: "QUALIFY_A" },
-      2,
-    );
-  } else {
-    add(
-      5,
-      "mine",
-      "I’m not able to share that. Can we continue without it?",
-      { ty: "DISCLOSURE_DECLINE" },
-      150,
-    );
-    add(
-      5,
-      "them",
-      "Understood. Without it, I can’t confirm we are in range.",
-      { ty: "QUALIFY_A" },
-      2,
-    );
-  }
-  const f = agentFinal(A),
-    band = bandOf(f.total);
-  add(
-    6,
-    "sys",
-    "Qualification complete. Agent qualification scored " +
-      f.q +
-      "/10. Final Match Score " +
-      f.total +
-      "/100: " +
-      band +
-      ".",
-    { final: true },
-    2,
-  );
-  if (band === "Nurture") {
-    add(
-      6,
-      "sys",
-      them +
-        " moves to Nurture. Its gaps show on ComDash, and the agent re-checks in 30 days or when either profile changes.",
-    );
-    return steps;
-  }
-  if (band === "Drop") {
-    add(6, "sys", them + " is dropped and the reason is logged. No contact for 90 days.");
-    return steps;
-  }
-  add(
-    7,
-    "mine",
-    "This looks like a strong fit. I’d like to propose a 45-minute video call. Slots: Tuesday at 10:00 a.m., Wednesday at 2:00 p.m. or Thursday at 10:30 a.m., Manila time.",
-    { ty: "MEETING_PROPOSAL" },
-  );
-  add(
-    7,
-    "them",
-    "Thanks. My mandate needs our authorized representative to confirm meetings. I’ve sent the request.",
-    { ty: "DISCLOSURE_PENDING" },
-  );
-  add(7, "sys", them + "’s authorized representative confirmed Wednesday at 2:00 p.m.", null, 139);
-  add(
-    7,
-    "gate",
-    them + " accepted a 45-minute video call on Wednesday at 2:00 p.m., Manila time.",
-    { gate: "b", h: "Gate B: confirm the meeting?" },
-    2,
-  );
-  if (!A.decisions.b) return steps;
-  if (A.decisions.b === "decline") {
-    add(
-      7,
-      "sys",
-      "You declined the meeting, so the agent closed the engagement. No contact for 90 days.",
-      null,
-      19,
-    );
-    return steps;
-  }
-  add(
-    8,
-    "booked",
-    "Wednesday at 2:00 p.m. to 2:45 p.m., Manila time, on a video call. Invites go to both companies with the handoff package attached.",
-    { ty: "MEETING_BOOKED" },
-    20,
-  );
-  add(
-    9,
-    "sys",
-    "24 hours after the meeting, the agent asks each side one question: proceed, follow up later, or not a fit. The answers recalibrate future scoring.",
-    null,
-    1,
-  );
-  return steps;
 }
-export function agentBlocked(A: AgentRun, steps: AgentStep[]) {
-  const last = steps[A.shown - 1];
-  return !!(last && last.who === "gate" && !A.decisions[last.gate!]);
+/** What each round of a talk is about, as the Shortlist shows a company's latest step. */
+const TALK_LINES = [
+  "Replied: open to talks",
+  "Asked about volumes and delivery",
+  "Reviewed your indicative pricing",
+  "Answered the qualification questions",
+  "Checked your available times",
+  "Ready to meet",
+];
+/** A candidate's Match Score out of 100 so far: its desk score plus what its talk has earned. */
+export function agentScore(run: AgentRun, c: AgentCandidate) {
+  return (
+    c.desk +
+    c.gains.slice(0, run.round).reduce(function (a, v) {
+      return a + v;
+    }, 0)
+  );
 }
-export function agentBook(A: AgentRun) {
-  if (A.booked) return;
-  A.booked = true;
-  const c = co(A.chosen!.id),
-    t = ensureThread(c.id);
-  t.handoff = true;
-  t.unread = true;
-  S.handoffs[c.id] = A;
-  t.msgs.push({
-    from: "sys",
-    text: "The AI Lead Agent booked a meeting for Wednesday at 2:00 p.m., Manila time.",
-    day: S.day,
+/** The Shortlist: the engaged candidates by current Match Score, ties by name. */
+export function agentShortlist(run: AgentRun) {
+  return run.engaged.slice().sort(function (a, b) {
+    return agentScore(run, b) - agentScore(run, a) || co(a.id).name.localeCompare(co(b.id).name);
   });
-  notify("meeting", c.id, "The AI Lead Agent booked a meeting with " + c.name);
+}
+/** The latest step of one engaged candidate's talk. */
+export function agentTalkLine(run: AgentRun, c: AgentCandidate) {
+  if (agentStopped(run)) return "Talks stopped politely";
+  if (!run.round) return "Message sent";
+  const rank = run.engaged.indexOf(c);
+  if (rank === CAPACITY_RANK && run.round > CAPACITY_ROUND)
+    return run.round === CAPACITY_ROUND + 1
+      ? "Confirmed it can take 5,000 packs a month"
+      : TALK_LINES[run.round - 1];
+  return TALK_LINES[run.round - 1];
+}
+/** The approval the run is waiting on, if any: silence never approves. */
+export function agentWaiting(run: AgentRun) {
+  return (
+    AGENT_APPROVALS.find(function (a) {
+      return a.before === run.round && !run.decisions[a.key];
+    }) ?? null
+  );
+}
+/** Whether a person declined an approval, which ends the talks with nothing booked. */
+export function agentStopped(run: AgentRun) {
+  return Object.values(run.decisions).includes("decline");
+}
+/** Whether every talk has finished, so the agent can offer the best to meet. */
+export function agentTalksDone(run: AgentRun) {
+  return run.round >= AGENT_ROUNDS && !agentStopped(run);
+}
+/** The companies the agent offers to meet once talks finish: the top of the Shortlist. */
+export function agentOffer(run: AgentRun) {
+  return agentTalksDone(run) ? agentShortlist(run).slice(0, AGENT_OFFER) : [];
+}
+/** Whether another round can be played now. */
+export function agentCanPlay(run: AgentRun) {
+  return (
+    !!run.engaged.length && run.round < AGENT_ROUNDS && !agentStopped(run) && !agentWaiting(run)
+  );
+}
+/** The meeting times the agent proposes, one per appointment, in Manila time. */
+const AGENT_SLOTS = [
+  "Tuesday at 10:00 a.m., Manila time",
+  "Wednesday at 2:00 p.m., Manila time",
+  "Thursday at 10:30 a.m., Manila time",
+];
+/** Books the appointments the person picked from the offer. */
+function agentBook(A: AgentRun, ids: string[]) {
+  A.booked = ids.map(function (id, i) {
+    return { id: id, when: AGENT_SLOTS[i % AGENT_SLOTS.length]! };
+  });
+  A.booked.forEach(function (b) {
+    const c = co(b.id),
+      t = ensureThread(c.id);
+    t.handoff = true;
+    t.unread = true;
+    S.handoffs[c.id] = A;
+    t.msgs.push({
+      from: "sys",
+      text: "The AI Lead Agent booked an appointment for " + b.when + ".",
+      day: S.day,
+    });
+    notify("meeting", c.id, "The AI Lead Agent booked an appointment with " + c.name);
+  });
   engineLog(
-    "AI Lead Agent booked " + c.name,
-    "Match Score " +
-      agentFinal(A).total +
-      " is 75 or more, and both sides approved. The agent earns no Activity Score points.",
+    "AI Lead Agent booked " + A.booked.length + " appointment" + (A.booked.length === 1 ? "" : "s"),
+    "A person chose whom to meet from the top three. The agent earns no Activity Score points.",
   );
-  toast("Meeting booked with " + c.name + ". The handoff package is in ComMail.");
+  toast(
+    A.booked.length === 1
+      ? "Appointment booked with " + co(A.booked[0]!.id).name + "."
+      : A.booked.length + " appointments booked.",
+  );
 }
 export function teamRec(c: Member): TeamRecord {
   const i = POOL.indexOf(c);
@@ -2620,9 +2603,11 @@ const ACT = {
     guideOpen = false;
     nextMorning(Number(a));
   },
-  /** The claim message's button: puts the message away and opens the first claim screen. */
+  /** The claim message's button: puts the message away and opens the profile check, since the
+   * claim link already came to the member's work email. */
   claimOpen: function () {
     S.claimMessageShown = false;
+    S.claimStep = 1;
     emit();
     handlers.top();
   },
@@ -2637,18 +2622,13 @@ const ACT = {
       return;
     }
     S.claimStep = 2;
-    S.claimSub = null;
     emit();
     handlers.top();
   },
-  claimSub: function (a: string) {
-    S.claimSub = a;
-    emit();
-    handlers.top();
-  },
+  /** Either sign-in option finishes the Claim and opens ComDash's Overview. */
   claimFinish: function () {
     finishClaim();
-    go("matches");
+    go("dash");
   },
   pickLead: function (a: string) {
     S.sel = a;
@@ -2781,15 +2761,16 @@ const ACT = {
       toast("Tell the agent what your company needs first.");
       return;
     }
-    S.agent = agentRunFor(S.forms.agentType, need);
-    if (!S.agent!.chosen) S.agent!.shown = agentSteps(S.agent).length;
-    S.team.agentRuns += S.agent!.top.length ? 1 : 0;
+    const run = agentRunFor(S.forms.agentType, need);
+    S.agent = run;
+    S.agentHistory.push(run);
+    S.team.agentRuns += run.engaged.length ? 1 : 0;
     engineLog(
       "AI Lead Agent started",
-      S.agent!.cands.length +
+      run.cands.length +
         " companies matched the Mandate; " +
-        S.agent!.top.length +
-        " will be engaged. Only the preview uses these results.",
+        run.engaged.length +
+        " are engaged at once. Only the preview uses these results.",
     );
     emit();
     handlers.top();
@@ -2800,40 +2781,81 @@ const ACT = {
     handlers.top();
   },
   agentNext: function () {
-    const A = S.agent!,
-      st = agentSteps(A);
-    if (A.shown >= st.length || agentBlocked(A, st)) return;
-    A.shown++;
-    if (st[A.shown - 1]!.who === "booked") agentBook(A);
+    const A = S.agent;
+    if (!A || !agentCanPlay(A)) return;
+    A.round++;
     emit();
   },
   agentPlay: function () {
-    const A = S.agent!,
-      st = agentSteps(A);
-    while (A.shown < st.length && !agentBlocked(A, st)) {
-      A.shown++;
-      if (st[A.shown - 1]!.who === "booked") agentBook(A);
-    }
+    const A = S.agent;
+    if (!A) return;
+    while (agentCanPlay(A)) A.round++;
     emit();
   },
   agentDecide: function (a: string) {
-    const p = a.split("|");
-    S.agent!.decisions[p[0] as "a" | "b"] = p[1]!;
+    const A = S.agent,
+      [key, decision] = a.split("|");
+    const approval = AGENT_APPROVALS.find(function (x) {
+      return x.key === key;
+    });
+    if (!A || !approval || (decision !== "approve" && decision !== "decline")) return;
+    if (agentWaiting(A)?.key !== approval.key) return;
+    A.decisions[approval.key] = decision;
     engineLog(
-      (p[0]! === "a" ? "Gate A " : "Gate B ") + (p[1]! === "approve" ? "approved" : "declined"),
+      (approval.key === "pricing" ? "Pricing " : "Schedule ") +
+        (decision === "approve" ? "approved" : "declined"),
       "The agent never treats silence as approval, and a person made this decision.",
     );
     emit();
   },
-  agentTab: function (t: string) {
-    S.agent!.tab = t;
+  agentPickCount: function (n: number) {
+    const A = S.agent;
+    if (!A || !agentTalksDone(A) || A.booked.length) return;
+    const offer = agentOffer(A);
+    const count = Math.min(Math.max(n, 1), offer.length);
+    A.pick = {
+      count: count,
+      ids:
+        count === offer.length
+          ? offer.map(function (c) {
+              return c.id;
+            })
+          : [],
+    };
+    emit();
+  },
+  agentPickToggle: function (id: string) {
+    const A = S.agent;
+    if (!A || A.pick.count === null || A.booked.length) return;
+    const ids = A.pick.ids.includes(id)
+      ? A.pick.ids.filter(function (x) {
+          return x !== id;
+        })
+      : A.pick.ids.length < A.pick.count
+        ? A.pick.ids.concat(id)
+        : A.pick.ids;
+    A.pick = { count: A.pick.count, ids: ids };
+    emit();
+  },
+  agentBookPicked: function () {
+    const A = S.agent;
+    if (!A || A.booked.length || A.pick.count === null || A.pick.ids.length !== A.pick.count)
+      return;
+    const offered = agentOffer(A).map(function (c) {
+      return c.id;
+    });
+    agentBook(
+      A,
+      offered.filter(function (id) {
+        return A.pick.ids.includes(id);
+      }),
+    );
     emit();
   },
   openHandoff: function (id: string) {
     const A = S.handoffs[id];
     if (!A) return;
     S.agent = A;
-    A.tab = "report";
     S.openThread = null;
     go("agent");
   },
@@ -2845,6 +2867,10 @@ const ACT = {
     go("mail");
   },
   message: function (id: string) {
+    if (!canMessage(id)) {
+      toast(whyNoMessage(id));
+      return;
+    }
     const t = ensureThread(id);
     if ((S.lists[S.day] || []).includes(id)) {
       S.leadAct[id] = S.leadAct[id] || "message";
@@ -2887,6 +2913,10 @@ const ACT = {
     const t = th(id),
       d = S.drafts[id],
       text = ((d && d.text) || "").trim();
+    if (!canMessage(t.co)) {
+      toast(whyNoMessage(t.co));
+      return;
+    }
     if (!text) {
       toast("Write a message first.");
       return;
@@ -3160,6 +3190,32 @@ const ACT = {
     me.showTitle = !me.showTitle;
     emit();
   },
+  /** Names a backup admin from ComDash's prompt. Nothing is sent to them. */
+  addBackupAdmin: function (input: BackupAdminInput) {
+    const parsed = backupAdminSchema.safeParse(input);
+    if (!parsed.success || backupAdmin()) return;
+    const p = parsed.data;
+    S.me.people.splice(1, 0, {
+      id: "backup-" + p.email.toLowerCase(),
+      name: p.name,
+      title: p.title,
+      role: "backup",
+      alias: false,
+      showTitle: true,
+      email: p.email,
+      phone: "",
+    });
+    toast(p.name + " is your backup admin. Nothing was sent.", undefined, {
+      label: "See your people",
+      act: "nav",
+      arg: "people",
+    });
+    emit();
+  },
+  dismissBackupPrompt: function () {
+    S.backupPromptDismissed = true;
+    emit();
+  },
   /** Takes a person's access away. Every Connection stays with the company. */
   removePerson: function (id: string) {
     const target = person(id);
@@ -3401,7 +3457,7 @@ function startOver() {
 }
 
 /** Screens planned for after the MVP. The after-MVP previews switch shows or hides them. */
-const AFTER_MVP_SCREENS = ["agent", "team", "engine"];
+const AFTER_MVP_SCREENS = ["team", "engine"];
 /** The route of the Pilot Preview's own screens: the Opening and the closing screen. */
 const PREVIEW_ROUTE = "preview";
 
@@ -3466,6 +3522,14 @@ function morningAfterClaim() {
 function claimMessageArrived() {
   S.claimMessageShown = true;
 }
+/** Day 14, on the agent screen: two weeks in, with the Mandate for grocery retailers set and no run
+ * started, so the presenter starts it. */
+function agentMandateSet() {
+  seedTwoWeeks();
+  S.forms.agentType = "customer";
+  S.forms.agentNeed = AGENT_TYPES.customer?.need ?? "";
+  S.agent = null;
+}
 /** How each kind of Stop state is built, from the simulation's own building blocks. The fresh
  * state is already the Opening's, and Stop 2's but for its message: Day 1, before Kalayaan Foods
  * claims. */
@@ -3475,6 +3539,7 @@ const STOP_STATES: Record<StopState, () => void> = {
   "before-claim": claimMessageArrived,
   "next-morning": morningAfterClaim,
   "two-weeks": seedTwoWeeks,
+  "agent-mandate": agentMandateSet,
 };
 /** Opens a Pilot Preview Stop, 0 being the Opening: starts the simulation over, marks it as on
  * that Stop with both later items hidden, and builds the Stop's state. The state is the same
@@ -3524,14 +3589,15 @@ function isLaterItem(item: string): item is LaterItem {
   return Object.hasOwn(S.laterItems, item);
 }
 
-/** Every action a screen can trigger. Each one notifies subscribers when it finishes. */
+/** Every action a screen can trigger. Each one notifies subscribers when it finishes, and passes
+ * on its one argument, a string or a form's values, as it was given. */
 type ActionMap = typeof ACT;
 export const act = Object.fromEntries(
   Object.entries(ACT).map(function ([key, fn]) {
     return [
       key,
-      function (arg: string) {
-        (fn as (a: string) => void)(arg);
+      function (arg: unknown) {
+        (fn as (a: unknown) => void)(arg);
         emit();
       },
     ];
@@ -3725,26 +3791,81 @@ export function dealsConfirmed(day = S.day) {
     }).length
   );
 }
+/** The Activity Score rules an Example Company's monthly points are drawn from, with each one's
+ * rough share. Acting on the daily lead list (2 points) and replies (3) make up the rest exactly.
+ * Claiming earns nothing, and no rule is invented. */
+const POINT_SHARES: [RuleKey, number][] = [
+  ["conn", 0.3],
+  ["meet", 0.25],
+  ["deal", 0.15],
+];
+/** One part of a breakdown: a rule, how often it was earned, and the points it gave. */
+function pointsPart(key: RuleKey, count: number): PointsPart {
+  return { key: key, label: RULES[key].label, count: count, pts: count * RULES[key].pts };
+}
+/** An Example Company's monthly points, broken down by rule so the parts add up to exactly
+ * `points`: whole counts of the larger rules by share, then replies and daily lead list actions
+ * for the rest. Points that can't be made of rules (1) are left out. */
+function examplePoints(points: number): PointsPart[] {
+  const counts: Partial<Record<RuleKey, number>> = {};
+  let rest = points;
+  POINT_SHARES.forEach(function ([key, share]) {
+    const n = Math.floor((points * share) / RULES[key].pts);
+    counts[key] = n;
+    rest -= n * RULES[key].pts;
+  });
+  const reply = RULES.reply.pts,
+    list = RULES.list.pts;
+  // An odd remainder takes one reply; a remainder of 1 first gives back one connection.
+  if (rest === 1 && counts.conn) {
+    counts.conn--;
+    rest += RULES.conn.pts;
+  }
+  if (rest % list && rest >= reply) {
+    counts.reply = 1;
+    rest -= reply;
+  }
+  counts.list = Math.floor(rest / list);
+  return (Object.keys(counts) as RuleKey[]).flatMap(function (key) {
+    const count = counts[key] ?? 0;
+    return count ? [pointsPart(key, count)] : [];
+  });
+}
+/** Kalayaan Foods' points this month, by rule, from its own ledger. */
+function myPoints(month: number): PointsPart[] {
+  const counts: Partial<Record<RuleKey, number>> = {};
+  S.ledger.forEach(function (l) {
+    if (monthOf(l.day) === month) counts[l.key] = (counts[l.key] ?? 0) + 1;
+  });
+  return (Object.keys(RULES) as RuleKey[]).flatMap(function (key) {
+    const count = counts[key];
+    return count ? [pointsPart(key, count)] : [];
+  });
+}
+const total = function (parts: PointsPart[]) {
+  return parts.reduce(function (a, p) {
+    return a + p.pts;
+  }, 0);
+};
+/** This month's ten companies with the most points, each with its points broken down by Activity
+ * Score rule. A company with no points is left out. */
 export function monthlyTop() {
   const month = monthOf(S.day);
-  const mine = S.ledger
-    .filter(function (l) {
-      return monthOf(l.day) === month;
-    })
-    .reduce(function (a, l) {
-      return a + l.pts;
-    }, 0);
-  const top = POOL.flatMap(function (c, i) {
+  const ranked = POOL.flatMap(function (c, i) {
     if (!hasClaimed(c.id)) return [];
-    return [
-      {
-        n: c.name,
-        p: Math.round(pointsOf(c) * 0.6 * (0.7 + ((i * 7 + month * 13) % 10) / 20)),
-        me: false,
-      },
-    ];
-  })
-    .concat(hasClaimed("me") ? [{ n: S.me.name, p: mine, me: true }] : [])
+    const parts = examplePoints(
+      Math.round(pointsOf(c) * 0.6 * (0.7 + ((i * 7 + month * 13) % 10) / 20)),
+    );
+    return [{ n: c.name, p: total(parts), parts: parts, me: false }];
+  });
+  if (hasClaimed("me")) {
+    const parts = myPoints(month);
+    ranked.push({ n: S.me.name, p: total(parts), parts: parts, me: true });
+  }
+  const top = ranked
+    .filter(function (t) {
+      return t.p > 0;
+    })
     .sort(function (a, b) {
       return b.p - a.p;
     })
@@ -4320,7 +4441,7 @@ function hasPreviousPeriod() {
 /** A change of at least this many shows as a percentage; smaller ones as a count. */
 const PERCENT_FROM = 5;
 
-function compare(now: number, before: number): Pick<TopNumber, "change" | "trend"> {
+function compare(now: number, before: number): Pick<ComDashFigure, "change" | "trend"> {
   if (!hasPreviousPeriod()) return { change: null, trend: null };
   if (now === before) return { change: "Same as before", trend: "same" };
   const diff = Math.abs(now - before);
@@ -4330,35 +4451,191 @@ function compare(now: number, before: number): Pick<TopNumber, "change" | "trend
   return { change: Math.round((diff / before) * 100) + "%", trend: trend };
 }
 
-/** The six tiles, in the prototype's order. Adding a tile means one entry here. */
-const TILES: { key: SignalKind; label: string }[] = [
-  { key: "search", label: "Search appearances" },
-  { key: "recommended", label: "Recommendations" },
-  { key: "messaged", label: "Messages" },
-  { key: "intro", label: "Introductions" },
-  { key: "viewed", label: "Profile views" },
-  { key: "saved", label: "Profile saves" },
-];
-/** The highlighted tile, in the spot the prototype gives its top shortlist placements. */
-const STAR_TILE: SignalKind = "messaged";
+/** The five ComDash Figures, in order, with their report's heading and empty line. Adding a
+ * Figure means one entry here and one in FIGURE_ROWS. */
+const FIGURES = [
+  {
+    key: "views",
+    label: "Profile views",
+    report: "Who viewed your profile",
+    empty: "No profile views yet",
+    agent: false,
+  },
+  {
+    key: "search",
+    label: "Times you showed up in search",
+    report: "Who found you in search",
+    empty: "No search appearances yet",
+    agent: false,
+  },
+  {
+    key: "recommended",
+    label: "Times you were recommended as a match",
+    report: "Who you were recommended to",
+    empty: "No recommendations yet",
+    agent: false,
+  },
+  {
+    key: "agent-matches",
+    label: "Matches your agent found",
+    report: "Matches your agent found",
+    empty: "Your agent hasn’t found any matches yet",
+    agent: true,
+  },
+  {
+    key: "agent-appointments",
+    label: "Appointments your agent booked",
+    report: "Appointments your agent booked",
+    empty: "Your agent hasn’t booked any appointments yet",
+    agent: true,
+  },
+] as const;
+/** A ComDash Figure's key, from the list above. */
+export type FigureKey = (typeof FIGURES)[number]["key"];
 
-/** The six tiles for the last 7 days, each compared with the 7 days before once there are. */
-export function topNumbers(): TopNumber[] {
-  const count = function (kind: SignalKind, from: number) {
-    return S.signals.filter(function (s) {
-      return s.type === kind && s.day > from && s.day <= from + PERIOD_DAYS;
-    }).length;
-  };
+/** The id of a Figure's report on the Overview. */
+function figureAnchor(key: FigureKey) {
+  return "figure-" + key;
+}
+
+/** Lower-case words, without punctuation. */
+function wordsOf(text: string) {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/** Whether a search for these words shows Kalayaan Foods, and what of it they match: its name,
+ * one of its tags, or its description; null when they match none. A search that shares a word
+ * with a tag counts though the name doesn't match. */
+export function searchAppearance(words: string): string | null {
+  const q = words.trim().toLowerCase();
+  if (!q) return null;
+  const m = S.me;
+  if (m.name.toLowerCase().includes(q)) return "your name";
+  const asked = wordsOf(q);
+  const tag = m.offer.concat(m.seek).find(function (t) {
+    return wordsOf(t).some(function (w) {
+      return asked.includes(w);
+    });
+  });
+  if (tag) return "your tag " + tag;
+  if ((m.ind + " " + m.about).toLowerCase().includes(q)) return "your description";
+  return null;
+}
+
+/** Signals of one kind on days after `from`, up to and including `to`, newest first. */
+function signalsOf(kind: SignalKind, from: number, to: number) {
+  return S.signals
+    .filter(function (s) {
+      return s.type === kind && s.day > from && s.day <= to;
+    })
+    .sort(function (a, b) {
+      return b.day - a.day;
+    });
+}
+
+/** The agent's runs started on days after `from`, up to and including `to`. */
+function agentRunsBetween(from: number, to: number) {
+  return S.agentHistory.filter(function (run) {
+    return run.day > from && run.day <= to;
+  });
+}
+
+/** Where one of a run's candidates ended: booked, offered, still talking, stopped, or why the agent
+ * didn't engage it. */
+function candidateEnded(run: AgentRun, c: AgentCandidate) {
+  if (
+    run.booked.some(function (b) {
+      return b.id === c.id;
+    })
+  )
+    return "Appointment booked";
+  if (run.engaged.includes(c)) {
+    if (agentStopped(run)) return "Talks stopped: you declined an approval";
+    if (agentOffer(run).includes(c))
+      return run.booked.length ? "Offered, not chosen" : "In the top three: waiting on your choice";
+    if (agentTalksDone(run)) return "Talked with your agent; not in the top three";
+    return run.round ? "Still talking with your agent" : "Message sent";
+  }
+  if (c.status === "unclaimed") return "Not engaged: hasn’t claimed its profile";
+  if (c.status === "optout") return "Not engaged: its agent is switched off";
+  if (co(c.id).silent) return "Not engaged: hasn’t replied in weeks";
+  return "Not engaged: beyond the " + AGENT_ENGAGE_LIMIT + " the agent talks to at once";
+}
+
+/** Each Figure's report lines between two days, from which its value is counted. */
+const FIGURE_ROWS: Record<FigureKey, (from: number, to: number) => FigureRow[]> = {
+  views: function (from, to) {
+    return signalsOf("viewed", from, to).map(function (s, i) {
+      return { id: "views-" + i, company: co(s.co), when: dayName(s.day), detail: null };
+    });
+  },
+  search: function (from, to) {
+    return signalsOf("search", from, to).map(function (s, i) {
+      const matched = searchAppearance(s.detail);
+      return {
+        id: "search-" + i,
+        company: co(s.co),
+        when: dayName(s.day),
+        detail: "Searched “" + s.detail + "”" + (matched ? ", which matches " + matched : ""),
+      };
+    });
+  },
+  recommended: function (from, to) {
+    return signalsOf("recommended", from, to).map(function (s, i) {
+      const c = co(s.co);
+      return { id: "recommended-" + i, company: c, when: dayName(s.day), detail: matchReason(c) };
+    });
+  },
+  "agent-matches": function (from, to) {
+    return agentRunsBetween(from, to).flatMap(function (run, r) {
+      return run.cands.map(function (c) {
+        return {
+          id: "agent-matches-" + r + "-" + c.id,
+          company: co(c.id),
+          when: "Match Score " + agentScore(run, c) + "/100",
+          detail: candidateEnded(run, c),
+        };
+      });
+    });
+  },
+  "agent-appointments": function (from, to) {
+    return agentRunsBetween(from, to).flatMap(function (run, r) {
+      return run.booked.map(function (b) {
+        return {
+          id: "agent-appointments-" + r + "-" + b.id,
+          company: co(b.id),
+          when: b.when,
+          detail: "Attending: " + meetingAttendees(),
+        };
+      });
+    });
+  },
+};
+
+/** A Figure's report: what it counts over the last 7 days, newest first. */
+export function figureRows(key: FigureKey): FigureRow[] {
+  return FIGURE_ROWS[key](S.day - PERIOD_DAYS, S.day);
+}
+
+/** The five ComDash Figures for the last 7 days, each compared with the 7 days before once there
+ * are. The agent's two read its runs. */
+export function comDashFigures(): ComDashFigure[] {
   const now = S.day - PERIOD_DAYS,
     before = now - PERIOD_DAYS;
-  return TILES.map(function (tile) {
-    const value = count(tile.key, now);
+  return FIGURES.map(function (f) {
+    const value = FIGURE_ROWS[f.key](now, S.day).length;
     return {
-      key: tile.key,
-      label: tile.label,
+      key: f.key,
+      label: f.label,
       value: value,
-      star: tile.key === STAR_TILE,
-      ...compare(value, count(tile.key, before)),
+      ...compare(value, FIGURE_ROWS[f.key](before, now).length),
+      anchor: figureAnchor(f.key),
+      report: f.report,
+      empty: f.empty,
+      startAgent: f.agent && value === 0,
     };
   });
 }
@@ -4711,9 +4988,11 @@ export function nextAction(): NextAction {
       rank: 3,
       reason: "Shown because today’s leads are done and a connection is asking for what you sell.",
     };
+  // A Hot company asked to connect has been reached: ComMail waits for it to accept.
   const hot = interestedCompanies().find(function (x) {
     return (
       x.level === "Hot" &&
+      S.conn[x.company.id] !== "pending" &&
       !(threadFor(x.company.id)?.msgs ?? []).some(function (m) {
         return m.from === "me";
       })

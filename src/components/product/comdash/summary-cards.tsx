@@ -7,19 +7,17 @@ import { DashPanel } from "@/components/product/comdash/dash-panel";
 import { LevelTag } from "@/components/product/comdash/level-tag";
 import { VisibilityDays } from "@/components/product/comdash/visibility-days";
 import { Mono } from "@/components/product/shared";
-import { Tag } from "@/components/product/tag";
 import { useSimulation } from "@/components/product/use-simulation";
 import { paths } from "@/paths";
 import {
+  cap,
+  comDashFigures,
   companyLine,
   connectionSummary,
   interestedCompanies,
-  laterItemShown,
   profileCompleteness,
   profileGaps,
-  topNumbers,
   visibilityByDay,
-  type TopNumber,
 } from "@/services/comlinked";
 
 function Stat({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
@@ -40,14 +38,13 @@ function CardLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** Interested Companies, messages and search appearances, visibility by day and the Hot
- * Companies, each opening its timeline. */
+/** Interested Companies and search appearances, visibility by day and the Hot Companies, each
+ * opening its timeline. */
 export function InterestSignalsCard() {
   useSimulation();
   const interested = interestedCompanies();
   const hot = interested.filter((x) => x.level === "Hot");
-  const numbers = topNumbers();
-  const week = (key: TopNumber["key"]) => numbers.find((n) => n.key === key)?.value ?? 0;
+  const search = comDashFigures().find((f) => f.key === "search");
   return (
     <DashPanel
       title="Interest Signals"
@@ -59,8 +56,7 @@ export function InterestSignalsCard() {
           value={interested.length}
           note={<b>{hot.length} Hot</b>}
         />
-        <Stat label="Messages" value={week("messaged")} note="last 7 days" />
-        <Stat label="Search appearances" value={week("search")} note="last 7 days" />
+        {search ? <Stat label={search.label} value={search.value} note="last 7 days" /> : null}
       </div>
       <VisibilityDays days={visibilityByDay()} />
       <div>
@@ -88,19 +84,16 @@ export function InterestSignalsCard() {
   );
 }
 
-/** The AI Lead Agent preview, labelled as after the MVP, with no agent figures. */
+/** The AI Lead Agent, part of the Pilot: what it does, and a way in. */
 function AgentCard() {
   return (
     <DashPanel
       title="AI Lead Agent"
       note={<CardLink href={paths.dashTabs.agent}>Open AI Lead Agent</CardLink>}
     >
-      <p>
-        <Tag>Preview: after the MVP</Tag>
-      </p>
       <p className="cd-lead">
-        See how an agent could find companies for you, talk to their agents and ask before booking a
-        meeting.
+        Your agent talks to many matching companies at once, ranks them as it learns, and books the
+        appointments you choose.
       </p>
     </DashPanel>
   );
@@ -127,7 +120,7 @@ function ConnectionsCard() {
 }
 
 function ProfileCard() {
-  useSimulation();
+  const S = useSimulation();
   const profile = profileCompleteness();
   const gaps = profileGaps().length;
   return (
@@ -135,6 +128,7 @@ function ProfileCard() {
       title="Profile"
       note={<CardLink href={paths.dashTabs.profile}>Open Profile</CardLink>}
     >
+      <p className="cd-lead">{cap(S.me.about)}.</p>
       <div className="cd-stats">
         <Stat label="Profile completeness" value={`${profile.percent}%`} />
         <Stat label="Profile gaps" value={gaps} />
@@ -154,15 +148,15 @@ function ProfileCard() {
 }
 
 /** The Overview's summary cards: Interest Signals in the wide column on a laptop, with the others
- * stacked beside it, each as tall as its content. The AI Lead Agent's joins the stack only while
- * the after-MVP previews are on. One column on a phone. */
+ * stacked beside it, each as tall as its content. The AI Lead Agent's is always in the stack.
+ * One column on a phone. */
 export function SummaryCards() {
   useSimulation();
   return (
     <div className="cd-two">
       <InterestSignalsCard />
       <div className="cd-stack">
-        {laterItemShown("previews") ? <AgentCard /> : null}
+        <AgentCard />
         <ConnectionsCard />
         <ProfileCard />
       </div>

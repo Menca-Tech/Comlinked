@@ -4,7 +4,7 @@ import { TwoPanel } from "@/components/product/two-panel";
 import { CHAMBER, dayLabel, nextStop, PREVIEW_OPENING, PREVIEW_STOPS } from "@/services/comlinked";
 
 /** The Pilot Preview's first screen, as an invitation in two panels. Navy: what the preview shows,
- * and that nothing in it is real. White: its six Stops as a timeline by day, and Start. Each Stop
+ * and that nothing in it is real. White: its Stops as a timeline by day, and Start. Each Stop
  * still reads as its day, a dot and its title, though the dot between them is drawn. */
 export function PreviewOpening() {
   const chamber = CHAMBER.shortName;
