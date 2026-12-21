@@ -914,27 +914,6 @@ export const TEAM_SPIKES = [
   { id: "tala", pts: 68 },
   { id: "lakbay", pts: 54 },
 ];
-export const AGENT_STAGES: [string, number?][] = [
-  ["Mandate set-up"],
-  ["Discover"],
-  ["Desk score"],
-  ["Engage"],
-  ["Qualify"],
-  ["Gate A: confidential info", 1],
-  ["Final score"],
-  ["Gate B: meeting", 1],
-  ["Book and hand off"],
-  ["Outcome and learning"],
-];
-export const AGENT_CATS: [string, number][] = [
-  ["Need and offer fit", 25],
-  ["Capacity and commercial fit", 15],
-  ["Proximity and logistics", 10],
-  ["Credibility and trust", 15],
-  ["Intent and timing", 15],
-  ["Relationship and network", 10],
-  ["Agent qualification", 10],
-];
 export const AGENT_TYPES: Record<string, AgentType> = {
   supplier: {
     label: "Supplier",

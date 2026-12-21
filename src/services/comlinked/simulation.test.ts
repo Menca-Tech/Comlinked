@@ -19,7 +19,6 @@ import {
   NEIGHBORS,
   EXAMPLE_COMPANIES,
   PLAN_VIEWS,
-  agentSteps,
   claimDayOf,
   claimMessage,
   hasClaimed,
@@ -54,7 +53,11 @@ import {
   interestedCompanies,
   jobFor,
   matchReason,
-  agentFinal,
+  AGENT_ENGAGE_LIMIT,
+  agentOffer,
+  agentScore,
+  agentShortlist,
+  agentWaiting,
   profileCompleteness,
   profileGaps,
   searchTerms,
@@ -651,31 +654,23 @@ describe("a full demo", () => {
     expect(S().openThread).toBeTruthy();
   });
 
-  it("runs the agent through both gates and books a meeting", () => {
+  it("runs the agent through both approvals and books what the person picks", () => {
     act.demoActive();
     act.agentStart();
-    const A = () => getState().agent!;
     act.agentPlay();
-    act.agentDecide("a|approve");
+    act.agentDecide("pricing|approve");
     act.agentPlay();
-    act.agentDecide("b|approve");
+    act.agentDecide("schedule|approve");
     act.agentPlay();
-    expect(A().booked).toBe(true);
-    expect(agentSteps(A()).some((s) => s.who === "booked")).toBe(true);
-    act.agentTab("agenda");
+    act.agentPickCount(1);
+    act.agentPickToggle(agentOffer(getState().agent!)[0]!.id);
+    act.agentBookPicked();
+    expect(getState().agent?.booked).toHaveLength(1);
     act.agentRestart();
     expect(getState().agent).toBeNull();
-    act.agentType("vendor");
-    act.agentStart();
-    act.agentPlay();
-    act.agentDecide("a|decline");
-    act.agentPlay();
-    expect(agentSteps(A()).some((s) => s.ty === "DISCLOSURE_DECLINE")).toBe(true);
-    setForm("agentNeed", "Looking for a unicorn trainer");
-    act.agentRestart();
     setForm("agentNeed", "Looking for a unicorn trainer");
     act.agentStart();
-    expect(A().chosen).toBeNull();
+    expect(getState().agent?.engaged).toEqual([]);
   });
 
   it("keeps the team dashboard in step with staff actions", () => {
@@ -973,67 +968,167 @@ describe("ComDash Figures", () => {
     expect(found).toBeGreaterThan(0);
     expect(comDashFigures().find((f) => f.key === "agent-matches")?.value).toBe(found);
     expect(comDashFigures().find((f) => f.key === "agent-appointments")?.value).toBe(0);
-    act.agentPlay();
-    act.agentDecide("a|approve");
-    act.agentPlay();
-    act.agentDecide("b|approve");
-    act.agentPlay();
-    expect(getState().agent?.booked).toBe(true);
+    playToOffer();
+    act.agentPickCount(1);
+    act.agentPickToggle(agentOffer(getState().agent!)[0]!.id);
+    act.agentBookPicked();
+    expect(getState().agent?.booked).toHaveLength(1);
     expect(comDashFigures().find((f) => f.key === "agent-appointments")?.value).toBe(1);
     const booked = figureRows("agent-appointments");
     expect(booked).toHaveLength(1);
-    expect(booked[0]?.when).toBe("Wednesday at 2:00 p.m., Manila time");
+    expect(booked[0]?.when).toBe("Tuesday at 10:00 a.m., Manila time");
     expect(booked[0]?.detail).toBe("Attending: Ana Reyes");
-    // Each candidate's Match Score is the seven-category one out of 100, as the agent's report
-    // shows it: the booked company's is its final score.
-    const run = getState().agent;
-    const chosen = figureRows("agent-matches").find((r) => r.company.id === run?.chosen?.id);
-    expect(chosen?.when).toBe("Match Score 80/100");
-    expect(run && agentFinal(run).total).toBe(80);
+    // Each candidate's Match Score is the one out of 100 the Shortlist shows.
+    const run = getState().agent!;
+    const top = figureRows("agent-matches").find((r) => r.company.id === run.booked[0]?.id);
+    expect(top?.when).toBe("Match Score " + agentScore(run, agentShortlist(run)[0]!) + "/100");
     for (const row of figureRows("agent-matches"))
       expect(row.when).toMatch(/^Match Score \d+\/100$/);
   });
 
   it("lists each candidate the agent found with its Match Score and where it ended", () => {
     act.demoActive();
-    // Pacific Pack was booked at its final score; Tala's agent talked with yours, scored at its
-    // desk score of 73 plus its qualification of 6; the two unclaimed profiles were never engaged.
+    // Two weeks in, Pacific Pack was booked from the top of the Shortlist; Tala was offered too;
+    // the two unclaimed profiles were never engaged.
     expect(figureRows("agent-matches").map((r) => [r.company.id, r.when, r.detail])).toEqual([
-      ["pack", "Match Score 84/100", "Appointment booked"],
-      ["tala", "Match Score 79/100", "Its agent talked with yours"],
+      ["pack", "Match Score 78/100", "Appointment booked"],
+      ["tala", "Match Score 77/100", "Offered, not chosen"],
       ["kahon", "Match Score 59/100", "Not engaged: hasn’t claimed its profile"],
       ["tibay", "Match Score 50/100", "Not engaged: hasn’t claimed its profile"],
     ]);
   });
 
-  it("shows a run still in progress at desk scores, and a declined meeting as declined", () => {
+  it("shows talks in progress, and a declined approval as stopped with nothing booked", () => {
     newCompany();
+    act.agentType("customer");
     act.agentStart();
+    const detailOf = (id: string) =>
+      figureRows("agent-matches").find((r) => r.company.id === id)?.detail;
+    const first = getState().agent!.engaged[0]!.id;
+    expect(detailOf(first)).toBe("Message sent");
+    act.agentNext();
+    expect(detailOf(first)).toBe("Still talking with your agent");
+    act.agentPlay();
+    act.agentDecide("pricing|decline");
+    expect(detailOf(first)).toBe("Talks stopped: you declined an approval");
+    expect(figureRows("agent-appointments")).toEqual([]);
+  });
+});
+
+/** Starts the Day 14 grocery-retailer run the agent Stop shows. */
+function startGroceryRun() {
+  act.demoActive();
+  act.agentType("customer");
+  act.agentStart();
+  return getState().agent!;
+}
+
+/** Plays the current run to its offer, approving both. */
+function playToOffer() {
+  act.agentPlay();
+  act.agentDecide("pricing|approve");
+  act.agentPlay();
+  act.agentDecide("schedule|approve");
+  act.agentPlay();
+}
+
+describe("the AI Lead Agent's run", () => {
+  it("engages every eligible candidate at once, up to the limit of 15", () => {
+    const run = startGroceryRun();
+    const eligible = run.cands.filter((c) => c.status === "agent" && !co(c.id).silent);
+    expect(run.engaged).toEqual(eligible.slice(0, AGENT_ENGAGE_LIMIT));
+    expect(run.engaged).toHaveLength(13);
+  });
+
+  it("re-sorts the Shortlist as talks go: the fourth company rises to first when it confirms capacity", () => {
+    const run = startGroceryRun();
+    const names = () => agentShortlist(getState().agent!).map((c) => co(c.id).name);
+    const fourth = names()[3]!;
+    act.agentNext();
+    act.agentNext();
+    expect(names()[0]).not.toBe(fourth);
+    act.agentDecide("pricing|approve");
+    act.agentNext();
+    expect(names()[0]).toBe(fourth);
+    expect(run.engaged[3] && co(run.engaged[3].id).name).toBe(fourth);
+  });
+
+  it("breaks Shortlist ties by name", () => {
+    const run = agentRunFor("customer", "Grocery retailers");
+    const [a, b] = run.engaged;
+    const tied = {
+      ...run,
+      engaged: [
+        { ...b!, desk: 70 },
+        { ...a!, desk: 70 },
+      ],
+    };
+    const order = agentShortlist(tied).map((c) => co(c.id).name);
+    expect(order).toEqual(order.slice().sort((x, y) => x.localeCompare(y)));
+  });
+
+  it("waits for each approval, never treating silence as one", () => {
+    startGroceryRun();
+    act.agentPlay();
     const run = getState().agent!;
-    const chosenRow = () =>
-      figureRows("agent-matches").find((r) => r.company.id === run.chosen?.id);
-    // Before the agents have talked: no one has talked yet, and the chosen company shows its desk score.
-    expect(chosenRow()?.when).toBe(
-      "Match Score " + (run.chosen!.desk + (run.chosen!.cat7 ?? 0)) + "/100",
-    );
-    expect(chosenRow()?.detail).toBe("Its agent hasn’t replied yet");
-    for (const c of run.top.filter((t) => t.id !== run.chosen?.id))
-      expect(figureRows("agent-matches").find((r) => r.company.id === c.id)?.detail).toBe(
-        "Engaged: its agent hasn’t replied yet",
+    expect(agentWaiting(run)?.key).toBe("pricing");
+    const round = run.round;
+    act.agentPlay();
+    act.agentNext();
+    expect(run.round).toBe(round);
+    act.agentDecide("schedule|approve");
+    expect(run.decisions.schedule).toBeUndefined();
+    act.agentDecide("pricing|approve");
+    act.agentPlay();
+    expect(agentWaiting(run)?.key).toBe("schedule");
+    act.agentDecide("schedule|approve");
+    act.agentPlay();
+    expect(agentOffer(run)).toHaveLength(3);
+  });
+
+  it("books all three, a chosen two or a chosen one, and the Figures follow", () => {
+    for (const count of [3, 2, 1]) {
+      startGroceryRun();
+      playToOffer();
+      const run = getState().agent!;
+      const before = figureRows("agent-appointments").length;
+      const offer = agentOffer(run).map((c) => c.id);
+      act.agentPickCount(count);
+      if (count < 3) {
+        act.agentBookPicked();
+        expect(run.booked).toEqual([]);
+        offer.slice(3 - count).forEach((id) => act.agentPickToggle(id));
+      }
+      act.agentBookPicked();
+      expect(run.booked.map((b) => b.id)).toEqual(offer.slice(3 - count));
+      expect(figureRows("agent-appointments")).toHaveLength(before + count);
+      expect(comDashFigures().find((f) => f.key === "agent-matches")?.value).toBe(
+        figureRows("agent-matches").length,
       );
-    // Playing to Gate A: talking, but no final score yet, so still the desk score.
+    }
+  });
+
+  it("ends the talks with nothing booked when a person declines, and the Figures don't move", () => {
+    startGroceryRun();
+    const booked = figureRows("agent-appointments").length;
     act.agentPlay();
-    expect(chosenRow()?.detail).toBe("Its agent is still talking with yours");
-    expect(chosenRow()?.when).toBe(
-      "Match Score " + (run.chosen!.desk + (run.chosen!.cat7 ?? 0)) + "/100",
-    );
-    act.agentDecide("a|approve");
+    act.agentDecide("pricing|decline");
     act.agentPlay();
-    expect(chosenRow()?.when).toBe("Match Score " + agentFinal(run).total + "/100");
-    expect(chosenRow()?.detail).toBe("Waiting on you to confirm the meeting");
-    act.agentDecide("b|decline");
-    act.agentPlay();
-    expect(chosenRow()?.detail).toBe("You declined the meeting");
+    const run = getState().agent!;
+    expect(run.round).toBe(2);
+    expect(agentOffer(run)).toEqual([]);
+    act.agentPickCount(1);
+    act.agentBookPicked();
+    expect(run.booked).toEqual([]);
+    expect(figureRows("agent-appointments")).toHaveLength(booked);
+  });
+
+  it("offers only what is left when fewer than three companies can be engaged", () => {
+    act.demoActive();
+    act.agentType("supplier");
+    act.agentStart();
+    playToOffer();
+    expect(agentOffer(getState().agent!)).toHaveLength(2);
   });
 });
 
@@ -2371,12 +2466,12 @@ describe("the Chamber Size", () => {
     newCompany();
     expect(total()).toBe(CHAMBER.size);
     expect(chamberClaimed()).toBe(before + 1);
-    openStop(5);
+    openStop(6);
     expect(total()).toBe(CHAMBER.size);
   });
 
   it("reads ten times the Example Companies on Day 14 with no session actions: 400 claimed of 1,000", () => {
-    openStop(5);
+    openStop(6);
     expect(counts()).toEqual([200, 160, 40, 600]);
     expect(counts()).toEqual(named().map((n) => n * 10));
     expect(chamberClaimed()).toBe(400);
@@ -2384,7 +2479,7 @@ describe("the Chamber Size", () => {
   });
 
   it("moves needs an intro by one for one Intro, since the unnamed members keep to their schedule", () => {
-    openStop(5);
+    openStop(6);
     setForm("introA", "lakbay");
     setForm("introB", "maple");
     act.makeIntro();
@@ -2393,7 +2488,7 @@ describe("the Chamber Size", () => {
   });
 
   it("leaves deals and wins at the named ones", () => {
-    openStop(5);
+    openStop(6);
     const tile = (key: string) => activityView().tiles.find((t) => t.key === key)?.value;
     expect([tile("deals"), tile("wins")]).toEqual([dealsConfirmed(14), successWall(14).length]);
     expect([tile("deals"), tile("wins")]).toEqual([3, 2]);
@@ -2406,7 +2501,7 @@ describe("the Chamber Size", () => {
   });
 
   it("lists only Example Companies in the groups, under the chamber-wide counts", () => {
-    openStop(5);
+    openStop(6);
     const groups = memberGroups("All");
     expect(groups.map((g) => g.count)).toEqual([200, 160, 40, 600]);
     expect(groups.map((g) => g.examples)).toEqual([20, 16, 4, 60]);
@@ -2417,7 +2512,7 @@ describe("the Chamber Size", () => {
   });
 
   it("keeps a status the unnamed members hold once no example holds it, with nobody named", () => {
-    openStop(5);
+    openStop(6);
     const intro = (a: string) => {
       setForm("introA", a);
       setForm("introB", "maple");
@@ -2458,7 +2553,7 @@ describe("the Activity View's members, grouped by status", () => {
   const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
   it("splits the chamber 200, 160, 40 and 600 on Day 14, adding up to its size", () => {
-    openStop(5);
+    openStop(6);
     expect(counts()).toEqual([200, 160, 40, 600]);
     expect(counts().reduce((sum, n) => sum + n, 0)).toBe(CHAMBER.size);
   });
@@ -2475,7 +2570,7 @@ describe("the Activity View's members, grouped by status", () => {
   });
 
   it("groups All by status in the filters' order, each with its full count and its first six", () => {
-    openStop(5);
+    openStop(6);
     const groups = memberGroups("All");
     expect(GROUP_PREVIEW).toBe(6);
     expect(groups.map((g) => g.status)).toEqual(MEMBER_STATUSES);
@@ -2495,14 +2590,14 @@ describe("the Activity View's members, grouped by status", () => {
   });
 
   it("shows every member of a group of six or fewer, with nothing more to show", () => {
-    openStop(5);
+    openStop(6);
     const intro = memberGroups("All").find((g) => g.status === "Needs an intro");
     expect(ids(intro?.members ?? [])).toEqual(["lakbay", "bigas", "palengke", "medivant"]);
     expect(intro?.more).toBe(0);
   });
 
   it("gives a chosen status its whole group, and none for a status with no members", () => {
-    openStop(5);
+    openStop(6);
     MEMBER_STATUSES.forEach((status) => {
       const groups = memberGroups(status);
       expect([status, groups.map((g) => g.status)]).toEqual([status, [status]]);
@@ -2519,7 +2614,7 @@ describe("the Activity View's members, grouped by status", () => {
   });
 
   it("moves a member out of Needs an intro in the split and the groups when it is introduced", () => {
-    openStop(5);
+    openStop(6);
     setForm("introA", "lakbay");
     setForm("introB", "maple");
     act.makeIntro();
@@ -2550,7 +2645,7 @@ describe("ECCP's Activity View", () => {
   };
 
   it("reads 400 of 1,000 claimed, 200 active, 40 needing an intro, 3 deals and 2 wins on Day 14", () => {
-    openStop(5);
+    openStop(6);
     expect(tiles()).toEqual([
       ["Claimed", 400, 1000],
       ["Active", 200, null],
@@ -2568,22 +2663,22 @@ describe("ECCP's Activity View", () => {
     expect(MEMBER_STATUSES).toEqual(["Active", "Quiet", "Needs an intro", "Not yet claimed"]);
   });
 
-  it("gives the full Demo's Two weeks in the same figures as Stop 5", () => {
-    openStop(5);
+  it("gives the full Demo's Two weeks in the same figures as Stop 6", () => {
+    openStop(6);
     const stop = activityView();
     act.demoActive();
     expect(activityView()).toEqual(stop);
   });
 
   it("shows Kalayaan Foods and Nordhavn Freight Forwarders as Active on Day 14", () => {
-    openStop(5);
+    openStop(6);
     expect(statusOf("me")).toBe("Active");
     expect(statusOf("nordhavn")).toBe("Active");
     expect(activityView().rows.find((r) => r.id === "me")?.name).toBe("Kalayaan Foods Inc.");
   });
 
   it("lists the four members needing an intro, each claimed and with no Lead yet", () => {
-    openStop(5);
+    openStop(6);
     const waiting = activityView()
       .rows.filter((r) => r.status === "Needs an intro")
       .map((r) => r.id);
@@ -2619,7 +2714,7 @@ describe("ECCP's Activity View", () => {
   });
 
   it("orders the status rules: not yet claimed, then needs an intro, then active, then quiet", () => {
-    openStop(5);
+    openStop(6);
     // Northline Logistics never claims.
     expect(memberStatus("north")).toBe("Not yet claimed");
     // Kahon Corrugated claims on Day 15: not yet claimed on Day 14, whatever else it does.
@@ -2644,7 +2739,7 @@ describe("ECCP's Activity View", () => {
   });
 
   it("never changes a member's status for its dealings with Kalayaan Foods", () => {
-    openStop(5);
+    openStop(6);
     const before = activityView().rows;
     act.connect("hapag");
     vi.advanceTimersByTime(5000);
@@ -2657,7 +2752,7 @@ describe("ECCP's Activity View", () => {
   });
 
   it("clears needing an intro with an introduction, and the Team Dashboard's queue agrees", () => {
-    openStop(5);
+    openStop(6);
     const queued = () =>
       teamData()
         .queue.filter((q) => q.why === "No lead yet")
@@ -2702,7 +2797,7 @@ describe("ECCP's Activity View", () => {
   });
 
   it("puts a not-yet-claimed member with a message waiting first among its group, saying nothing of who", () => {
-    openStop(5);
+    openStop(6);
     const unclaimed = () => activityView().rows.filter((r) => r.status === "Not yet claimed");
     // Two weeks in, Kalayaan Foods' message to Northline Logistics is waiting for it to claim.
     expect(unclaimed()[0]).toEqual({
@@ -2728,20 +2823,20 @@ describe("ECCP's Activity View", () => {
   });
 
   it("lists the members by status in the filters' order, Kalayaan Foods first among the active", () => {
-    openStop(5);
+    openStop(6);
     const order = activityView().rows.map((r) => MEMBER_STATUSES.indexOf(r.status));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(activityView().rows[0]?.id).toBe("me");
   });
 
   it("has the Monthly Top Companies of Day 14 all active", () => {
-    openStop(5);
+    openStop(6);
     const byName = new Map(activityView().rows.map((r) => [r.name, r.status]));
     monthlyTop().top.forEach((t) => expect([t.n, byName.get(t.n)]).toEqual([t.n, "Active"]));
   });
 
   it("offers an introduction only between members that have claimed, those needing one first", () => {
-    openStop(5);
+    openStop(6);
     const { needIntro, others } = introChoices();
     expect(needIntro.map((c) => c.id)).toEqual(["lakbay", "bigas", "palengke", "medivant"]);
     expect(others).toHaveLength(36);
@@ -2772,7 +2867,7 @@ describe("ECCP's Activity View", () => {
   });
 
   it("sends the announcement to as many members as have claimed", () => {
-    openStop(5);
+    openStop(6);
     const toast = vi.fn();
     setHandlers({ toast });
     setForm("broadcast", "Our next member meeting is on Friday.");
@@ -2787,13 +2882,13 @@ describe("ECCP's Activity View", () => {
   it("shows the unusual points only once the member that earned them has claimed", () => {
     openStop(1);
     expect(managerSpike()).toBeNull();
-    openStop(5);
+    openStop(6);
     expect(managerSpike()).toEqual({ name: "Tala Print and Label", pts: 68, state: null });
   });
 });
 
-describe("the side step from Stop 5", () => {
-  beforeEach(() => openStop(5));
+describe("the side step from Stop 6", () => {
+  beforeEach(() => openStop(6));
 
   it("opens the same day in the community manager's Seat, with an introduction ready", () => {
     expect([currentSeat(), onSideStep()]).toEqual(["chamber-contact", false]);
@@ -2830,10 +2925,10 @@ describe("the side step from Stop 5", () => {
     expect(currentSeat()).toBe("chamber-contact");
   });
 
-  it("is declared on Stop 5 only, and starts closed whenever a Stop opens", () => {
-    expect(PREVIEW_STOPS.filter((s) => s.sideStep).map((s) => s.number)).toEqual([5]);
+  it("is declared on Stop 6 only, and starts closed whenever a Stop opens", () => {
+    expect(PREVIEW_STOPS.filter((s) => s.sideStep).map((s) => s.number)).toEqual([6]);
     act.sideStepOpen();
-    openStop(5);
+    openStop(6);
     expect(onSideStep()).toBe(false);
     openStop(4);
     act.sideStepOpen();
@@ -3599,7 +3694,7 @@ function withoutPreviewFlags() {
 }
 
 describe("the Pilot Preview's Opening and Stops", () => {
-  it("declares the Opening and six Stops with their days, titles, Seats and addresses", () => {
+  it("declares the Opening and seven Stops with their days, titles, Seats and addresses", () => {
     expect(PREVIEW_OPENING).toMatchObject({
       number: 0,
       day: null,
@@ -3612,8 +3707,9 @@ describe("the Pilot Preview's Opening and Stops", () => {
       [2, 1, "A member claims its profile", "company", "/app/claim?stop=2"],
       [3, 2, "The next morning", "company", "/app/digest?stop=3"],
       [4, 14, "The member, two weeks in", "company", "/app/dash?stop=4"],
-      [5, 14, "ECCP’s view", "chamber-contact", "/app/chamber?stop=5"],
-      [6, null, "What a pilot asks of ECCP", null, "/app/preview/ask?stop=6"],
+      [5, 14, "The member’s agent finds partners", "company", "/app/agent?stop=5"],
+      [6, 14, "ECCP’s view", "chamber-contact", "/app/chamber?stop=6"],
+      [7, null, "What a pilot asks of ECCP", null, "/app/preview/ask?stop=7"],
     ]);
   });
 
@@ -3621,7 +3717,7 @@ describe("the Pilot Preview's Opening and Stops", () => {
     const named = [PREVIEW_OPENING, ...PREVIEW_STOPS].filter((s) =>
       s.title.includes(CHAMBER.shortName),
     );
-    expect(named.map((s) => s.number)).toEqual([0, 1, 5, 6]);
+    expect(named.map((s) => s.number)).toEqual([0, 1, 6, 7]);
   });
 
   it("gives each Seat its line", () => {
@@ -3638,19 +3734,30 @@ describe("the Pilot Preview's Opening and Stops", () => {
       "Day 1 · A member claims its profile",
       "Day 2 · The next morning",
       "Day 14 · The member, two weeks in",
+      "Day 14 · The member’s agent finds partners",
       "Day 14 · ECCP’s view",
       "What a pilot asks of ECCP",
     ]);
   });
 
-  it("walks forward from the Opening through the six Stops, then starts again", () => {
+  it("walks forward from the Opening through the seven Stops, then starts again", () => {
     const walk = [0];
-    for (let i = 0; i < 7; i++) walk.push(nextStop(walk.at(-1) ?? 0).number);
-    expect(walk).toEqual([0, 1, 2, 3, 4, 5, 6, 0]);
+    for (let i = 0; i < 8; i++) walk.push(nextStop(walk.at(-1) ?? 0).number);
+    expect(walk).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 0]);
   });
 
   it("walks back one Stop at a time, with Back from Stop 1 opening the Opening", () => {
-    expect(PREVIEW_STOPS.map((s) => previousStop(s.number).number)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(PREVIEW_STOPS.map((s) => previousStop(s.number).number)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("opens the agent Stop on Day 14 with the grocery Mandate set, the agent shown and the previews off", () => {
+    const agentStop = PREVIEW_STOPS.find((s) => s.state === "agent-mandate")!;
+    openStop(agentStop.number);
+    expect(getState().day).toBe(14);
+    expect(getState().agent).toBeNull();
+    expect(getState().forms.agentType).toBe("customer");
+    expect(laterItemShown("previews")).toBe(false);
+    expect(shownRoute("agent")).toBe("agent");
   });
 
   it("treats a number outside the list as the Opening", () => {
@@ -3766,10 +3873,10 @@ describe("opening a Stop", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("builds Stop 4 from the same seed as Two weeks in, and Stops 5 and 6 see that same state", () => {
+  it("builds Stop 4 from the same seed as Two weeks in, and Stops 6 and 7 see that same state", () => {
     act.demoActive();
     const twoWeeksIn = withoutPreviewFlags();
-    [4, 5, 6].forEach((n) => {
+    [4, 6, 7].forEach((n) => {
       openStop(n);
       expect([n, withoutPreviewFlags()]).toEqual([n, twoWeeksIn]);
     });
@@ -3896,7 +4003,7 @@ describe("moving between screens", () => {
 });
 
 describe("the later items", () => {
-  const AFTER_MVP = ["agent", "team", "engine"];
+  const AFTER_MVP = ["team", "engine"];
 
   it("start with pricing off and the previews on in each of the full Demo's starts", () => {
     const start = { pricing: false, previews: true };
@@ -3957,7 +4064,7 @@ describe("the later items", () => {
 
   it("with the previews hidden, name the ComDash Overview as the screen to show, without entering it", () => {
     openStop(2);
-    expect(["agent", "team", "engine"].map(shownRoute)).toEqual(["dash", "dash", "dash"]);
+    expect(["agent", "team", "engine"].map(shownRoute)).toEqual(["agent", "dash", "dash"]);
     expect(["leads", "claim", "chamber"].map(shownRoute)).toEqual(["leads", "claim", "chamber"]);
     expect(getState().claimed).toBe(false);
     act.toggleLaterItem("previews");
@@ -4142,7 +4249,7 @@ describe("the presenter's contact", () => {
 
 describe("exploring after the last Stop", () => {
   it("starts when the viewer leaves the ask for the member's side, two weeks in", () => {
-    openStop(6);
+    openStop(7);
     expect(exploring()).toBe(false);
     expect(currentSeat()).toBeNull();
     expect(enterRoute("dash")).toBe("dash");
@@ -4154,7 +4261,7 @@ describe("exploring after the last Stop", () => {
   it("opens at the top of the screen once, so the way back is in view", () => {
     const top = vi.fn();
     setHandlers({ top });
-    openStop(6);
+    openStop(7);
     enterRoute("preview");
     expect(top).not.toHaveBeenCalled();
     enterRoute("dash");
@@ -4164,24 +4271,24 @@ describe("exploring after the last Stop", () => {
   });
 
   it("keeps the Pilot Preview and the hidden later items", () => {
-    openStop(6);
+    openStop(7);
     enterRoute("dash");
     expect(currentStop()).toBe(PREVIEW_CLOSING);
     expect([laterItemShown("pricing"), laterItemShown("previews")]).toEqual([false, false]);
     expect(enterRoute("team")).toBe("dash");
     expect(enterRoute("leads")).toBe("leads");
     expect(exploring()).toBe(true);
-    expect(getState().preview).toBe(6);
+    expect(getState().preview).toBe(7);
   });
 
-  it("ends when its way back opens Stop 6", () => {
-    openStop(6);
+  it("ends when its way back opens Stop 7", () => {
+    openStop(7);
     enterRoute("dash");
     const back = stopForAddress(PREVIEW_CLOSING.screen, String(PREVIEW_CLOSING.number));
     expect(back).toBe(PREVIEW_CLOSING);
     openStop(PREVIEW_CLOSING.number);
     expect(exploring()).toBe(false);
-    expect(getState().preview).toBe(6);
+    expect(getState().preview).toBe(7);
   });
 
   it("does not start inside any other Stop, or in the full Demo", () => {

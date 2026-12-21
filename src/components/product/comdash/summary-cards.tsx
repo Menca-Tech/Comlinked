@@ -7,7 +7,6 @@ import { DashPanel } from "@/components/product/comdash/dash-panel";
 import { LevelTag } from "@/components/product/comdash/level-tag";
 import { VisibilityDays } from "@/components/product/comdash/visibility-days";
 import { Mono } from "@/components/product/shared";
-import { Tag } from "@/components/product/tag";
 import { useSimulation } from "@/components/product/use-simulation";
 import { paths } from "@/paths";
 import {
@@ -16,7 +15,6 @@ import {
   companyLine,
   connectionSummary,
   interestedCompanies,
-  laterItemShown,
   profileCompleteness,
   profileGaps,
   visibilityByDay,
@@ -86,19 +84,16 @@ export function InterestSignalsCard() {
   );
 }
 
-/** The AI Lead Agent preview, labelled as after the MVP, with no agent figures. */
+/** The AI Lead Agent, part of the Pilot: what it does, and a way in. */
 function AgentCard() {
   return (
     <DashPanel
       title="AI Lead Agent"
       note={<CardLink href={paths.dashTabs.agent}>Open AI Lead Agent</CardLink>}
     >
-      <p>
-        <Tag>Preview: after the MVP</Tag>
-      </p>
       <p className="cd-lead">
-        See how an agent could find companies for you, talk to their agents and ask before booking a
-        meeting.
+        Your agent talks to many matching companies at once, ranks them as it learns, and books the
+        appointments you choose.
       </p>
     </DashPanel>
   );
@@ -153,15 +148,15 @@ function ProfileCard() {
 }
 
 /** The Overview's summary cards: Interest Signals in the wide column on a laptop, with the others
- * stacked beside it, each as tall as its content. The AI Lead Agent's joins the stack only while
- * the after-MVP previews are on. One column on a phone. */
+ * stacked beside it, each as tall as its content. The AI Lead Agent's is always in the stack.
+ * One column on a phone. */
 export function SummaryCards() {
   useSimulation();
   return (
     <div className="cd-two">
       <InterestSignalsCard />
       <div className="cd-stack">
-        {laterItemShown("previews") ? <AgentCard /> : null}
+        <AgentCard />
         <ConnectionsCard />
         <ProfileCard />
       </div>

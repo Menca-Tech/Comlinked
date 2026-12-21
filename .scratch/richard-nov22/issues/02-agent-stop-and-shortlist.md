@@ -11,7 +11,7 @@
 
 **Blocked by:** 01 — Claim to ComDash in three clicks, and the five ComDash Figures (the agent Figures and their reports must exist for the Stop to feed them).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The Pilot Preview has the Opening plus seven Stops; the new Stop is fifth: Day 14, the Company's Seat, the agent screen, with a Story Bar like every other Stop
 - [ ] ECCP's view and the pilot ask move to Stops 6 and 7, and every Story Bar link, Presenter Guide entry and test that names a Stop by number follows
@@ -115,3 +115,31 @@ Guardrails
 - A person always decides: no step shares pricing or the schedule, or books, without an explicit choice.
 - If the spec and the code disagree in a way this prompt doesn't settle, choose the reading closest to the spec, record it in the Outcome, and carry on.
 ```
+
+## Outcome
+
+Built 2026-12-21 by hand in the main session (not the /implement-feature pipeline), one commit.
+
+**What changed**
+
+- The agent run is now many talks at once: up to `AGENT_ENGAGE_LIMIT` (15) eligible candidates, played in `AGENT_ROUNDS` (6) rounds. Each candidate's Match Score is its desk score plus the qualification points its talk earns, so the Shortlist (`agentShortlist`, ties by name) re-sorts as rounds play. The fourth company confirms capacity in round 3 and rises to first.
+- Two approvals, from `AGENT_APPROVALS`: pricing before round 3, the schedule before round 5. Silence never approves, and declining either stops the talks with nothing booked.
+- When talks finish, the agent offers the top three (`agentOffer`) and asks "all three, two or one". Booking stays off until exactly that many are picked. Each booking gets its own slot and attendees and feeds "Appointments your agent booked".
+- The old one-conversation run is gone: `agentSteps`, `agentFinal`, `bandOf`, the gates A/B, the handoff package tabs, `AGENT_STAGES`, `AGENT_CATS` and their CSS.
+- The screen is split into `src/components/product/agent/` (Mandate form, Shortlist, approvals, offer and booked). The Shortlist announces the leader politely once per round and has no animation.
+- Stop 5, "Day 14 · The member’s agent finds partners", sits between ComDash and ECCP's view; ECCP's view is Stop 6 and the ask Stop 7.
+- ADR 0011: the agent's ComDash tab, card and screen show with the previews switch off. The switch still governs the team dashboard and the Engine, and the "Preview: after the MVP" tag is gone.
+- The Run of Show has the agent Stop and the three answers.
+
+**Differences from the spec, and why**
+
+- The Stop's Mandate is "Grocery retailers for our banana chips and frozen lumpia", and the agent talks to all **13** eligible companies, not 15. No packaging Mandate has 15 claimed companies with an agent on without changing Kalayaan's Matches. The user chose this on 2026-12-21. The limit stays 15, so a larger network reaches it.
+- The capacity line reads "Confirmed it can take 5,000 packs a month", since the Mandate seeks buyers.
+
+**Tests:** 440 unit tests pass (5 skipped). The browser tests in pilot-preview, demo-rules, product-smoke and a11y pass after fixes. They include a phone walk Stop 4 → 5 → booked → 6, the two-picks and decline sad paths, and axe on every Stop. Lint, type-check and the build pass.
+
+**Choices left for the user**
+
+- The Stop title and the Mandate wording.
+- The slot times (Tue 10:00, Wed 2:00, Thu 10:30, Manila time).
+- Whether the full Demo's preset run, booked two weeks in, should also use the grocery Mandate.

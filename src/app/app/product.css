@@ -1111,67 +1111,7 @@
       left: var(--space-6);
     }
   }
-  /* The AI Lead Agent preview's run: its stages, the conversation and the score side by side. */
-  .ag-grid {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-  }
-  .ag-grid > * {
-    min-width: 0;
-  }
-  .ag-stages {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-  .ag-stages li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-control);
-    font: 400 var(--body) / var(--leading-title) var(--font-text);
-    color: var(--color-muted);
-  }
-  .ag-stages li .n {
-    flex: none;
-    width: var(--space-6);
-    height: var(--space-6);
-    border-radius: var(--radius-pill);
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--color-grey);
-    font: 600 var(--text-12) / 1 var(--font-text);
-  }
-  .ag-stages li em {
-    font: 600 var(--text-12) / var(--leading-title) var(--font-text);
-    font-style: normal;
-    color: var(--color-accent-strong);
-  }
-  .ag-stages li.done {
-    color: var(--color-ink-2);
-  }
-  .ag-stages li.done .n {
-    background: var(--color-accent-strong);
-    border-color: var(--color-accent-strong);
-    color: var(--color-accent-ink);
-  }
-  .ag-stages li.now {
-    background: var(--color-accent-tint);
-    color: var(--color-ink);
-    font-weight: 600;
-  }
-  .ag-stages li.now .n {
-    border-color: var(--color-accent-strong);
-    color: var(--color-accent-strong);
-  }
-  /* A gate in the agent's conversation: what is asked, who approves, and the decision. It sits
-     between two hairlines, since a panel holds no card of its own. */
+  /* The AI Lead Agent's run: an approval waiting for a person, and the Shortlist's ranks. */
   .ag-gate {
     display: flex;
     flex-direction: column;
@@ -1185,41 +1125,15 @@
   .ag-gate > .a-st {
     align-self: flex-start;
   }
-  .ag-score {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+  .ag-shortlist .a-li {
+    align-items: center;
   }
-  .ag-score strong {
-    font: 600 var(--text-28) / var(--leading-tight) var(--font-text);
-    color: var(--color-ink);
+  .ag-rank {
+    flex: none;
+    min-width: var(--space-6);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-  }
-  .ag-score span {
-    font-size: var(--detail);
-    color: var(--color-muted);
-  }
-  /* The score as a bar, with a mark where a meeting is proposed. */
-  .ag-meter {
-    position: relative;
-    height: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--color-sunken);
-  }
-  .ag-meter i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: var(--color-accent-strong);
-    border-radius: var(--radius-pill);
-    transition: width var(--duration-normal) var(--ease-out);
-  }
-  .ag-meter b {
-    position: absolute;
-    top: calc(var(--space-1) * -1);
-    bottom: calc(var(--space-1) * -1);
-    left: 75%;
-    width: var(--stroke-2);
-    background: var(--color-ink);
+    color: var(--muted-foreground);
   }
   /* A table that scrolls sideways inside its panel when the screen is narrower than it. */
   .ag-table {
@@ -1252,14 +1166,6 @@
   .ag-table .total td {
     font-weight: 600;
     color: var(--color-ink);
-  }
-  @media (min-width: 900px) {
-    .ag-grid {
-      display: grid;
-      grid-template-columns: calc(var(--space-15) * 4) minmax(0, 1fr) var(--side-width);
-      gap: var(--space-6);
-      align-items: start;
-    }
   }
   .a-team,
   .a-seat {
@@ -1776,9 +1682,6 @@
     .a-li.stack > .a-li-m {
       flex-basis: 100%;
     }
-    .ag-stages:has(.now) li:not(.now) {
-      display: none;
-    }
   }
   @media (min-width: 900px) {
     .demo-guide {
@@ -1798,11 +1701,6 @@
       color: var(--color-ink);
       font-weight: 600;
       border-bottom-color: var(--color-accent-strong);
-    }
-    .ag-thread .a-thread {
-      max-height: calc(var(--frame-height) + var(--space-15) + var(--space-10));
-      overflow-y: auto;
-      padding-right: var(--space-1);
     }
   }
   .a-head-r {

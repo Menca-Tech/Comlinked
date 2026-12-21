@@ -44,8 +44,8 @@ import type {
   ActivityRow,
   ActivityViewData,
   AgentCandidate,
+  AgentApproval,
   AgentRun,
-  AgentStep,
   AiField,
   Ask,
   ClaimMessageContent,
@@ -1421,15 +1421,23 @@ export function seedTwoWeeks() {
 /** The day, two weeks in, Kalayaan Foods' agent ran for a supplier and booked a meeting. */
 const AGENT_RUN_DAY = 11;
 /** The agent run Kalayaan Foods finished two weeks in, as the agent screen would leave it: both
- * gates approved and a meeting booked with its top candidate. */
+ * approvals given, every talk played, and an appointment booked with the top of the Shortlist. */
 function agentRunTwoWeeksIn(): AgentRun {
   const run = agentRunFor("supplier", AGENT_TYPES.supplier?.need ?? "");
-  return {
+  const finished: AgentRun = {
     ...run,
     day: AGENT_RUN_DAY,
-    decisions: { a: "approve", b: "approve" },
-    booked: run.chosen !== null,
+    round: AGENT_ROUNDS,
+    decisions: { pricing: "approve", schedule: "approve" },
   };
+  const top = agentOffer(finished)[0];
+  return top
+    ? {
+        ...finished,
+        pick: { count: 1, ids: [top.id] },
+        booked: [{ id: top.id, when: AGENT_SLOTS[0]! }],
+      }
+    : finished;
 }
 export function ensureThread(cid: string) {
   let t = threadFor(cid);
@@ -2027,289 +2035,166 @@ export function agentRunFor(type: string, need: string): AgentRun {
           return a + v;
         }, 0),
         status: status,
+        gains: [],
       };
     })
     .sort(function (a, b) {
       return b.desk - a.desk;
     });
-  const top = scored
+  const engaged = scored
     .filter(function (c) {
       return c.status === "agent" && !co(c.id).silent;
     })
-    .slice(0, 3);
-  top.forEach(function (c, i) {
-    c.cat7 = i === 1 ? 6 : 4;
+    .slice(0, AGENT_ENGAGE_LIMIT);
+  engaged.forEach(function (c, i) {
+    c.gains = talkGains(i);
   });
   return {
     day: S.day,
     type: type,
     need: need,
     cands: scored,
-    top: top,
-    chosen: top[0] || null,
-    shown: 3,
+    engaged: engaged,
+    round: 0,
     decisions: {},
-    tab: "report",
-    booked: false,
+    pick: { count: null, ids: [] },
+    booked: [],
   };
 }
-export function agentFinal(A: AgentRun) {
-  const q = A.decisions.a === "approve" ? 9 : 3;
-  return { q: q, total: A.chosen!.desk + q };
-}
-export function bandOf(n: number) {
-  return n >= 75 ? "Book" : n >= 60 ? "Nurture" : "Drop";
-}
-export function agentSteps(A: AgentRun): AgentStep[] {
-  const m = S.me,
-    T = AGENT_TYPES[A.type]!,
-    steps: AgentStep[] = [],
-    elig = A.cands.filter(function (c) {
-      return c.status === "agent";
-    }).length;
-  let mins = 8 * 60;
-  const at = function (step: number) {
-    mins += step;
-    return (
-      String(Math.floor(mins / 60)).padStart(2, "0") + ":" + String(mins % 60).padStart(2, "0")
-    );
-  };
-  const add = function (
-    st: number,
-    who: AgentStep["who"],
-    x: string,
-    extra?: Partial<AgentStep> | null,
-    step?: number,
-  ) {
-    steps.push(
-      Object.assign({ st: st, who: who, x: x, t: at(step == null ? 1 : step) }, extra || {}),
-    );
-  };
-  add(
-    0,
-    "sys",
-    "Mandate active: " +
-      T.label.toLowerCase() +
-      " match. " +
-      A.need +
-      ". Approver: " +
-      approver() +
-      ".",
-    null,
-    0,
-  );
-  add(
-    1,
-    "sys",
-    "Searched your chamber network. " +
-      A.cands.length +
-      " compan" +
-      (A.cands.length === 1 ? "y" : "ies") +
-      " matched; " +
-      elig +
-      " passed the knock-out check.",
-    null,
-    30,
-  );
-  if (A.cands.length)
-    add(
-      2,
-      "short",
-      "Desk scores out of 90." +
-        (A.top.length ? " The agent engages the top " + A.top.length + " in parallel." : ""),
-      null,
-      11,
-    );
-  if (!A.chosen) {
-    add(
-      2,
-      "sys",
-      "No company can be engaged for this mandate. Name a product or service to reach more companies.",
-    );
-    return steps;
-  }
-  const c = co(A.chosen.id),
-    who = m.name,
-    them = c.name;
-  add(
-    3,
-    "mine",
-    "Hi, I’m the ComLinked AI agent for " +
-      who +
-      ", a chamber member in " +
-      m.city +
-      ". I’m reaching out on their behalf about this need: " +
-      A.need +
-      ". Is " +
-      them +
-      " open to inquiries in that area?",
-    { ty: "INTRO" },
-    21,
-  );
-  add(
-    3,
-    "them",
-    "Hello, I’m the AI agent for " + them + ". Yes, that is within my mandate. " + cap(T.q),
-    { ty: "MANDATE_CHECK" },
-  );
-  add(4, "mine", who + " is ready to move within the next 8 weeks. " + cap(T.backQ), {
-    ty: "QUALIFY_Q",
+
+/** How many companies the agent talks to at once. */
+export const AGENT_ENGAGE_LIMIT = 15;
+/** How many rounds each talk takes, from the first message to being ready to meet. */
+export const AGENT_ROUNDS = 6;
+/** How many of the best candidates the agent offers to meet. */
+export const AGENT_OFFER = 3;
+/** The approvals a person gives, each before the round it lets the agent play. */
+export const AGENT_APPROVALS: {
+  key: AgentApproval;
+  before: number;
+  heading: string;
+  why: string;
+}[] = [
+  {
+    key: "pricing",
+    before: 2,
+    heading: "Share your pricing?",
+    why: "The companies ask for indicative pricing before they can say whether volumes and terms work. Nothing is shared unless you approve.",
+  },
+  {
+    key: "schedule",
+    before: 4,
+    heading: "Share your schedule?",
+    why: "To propose meetings, the agent shares the times you're free next week. Nothing is shared unless you approve.",
+  },
+];
+/** The talk rank whose company confirms capacity in round three and rises to the top. */
+const CAPACITY_RANK = 3;
+/** The round in which that company confirms capacity. */
+const CAPACITY_ROUND = 2;
+/** Each engaged candidate's qualification points per round, out of 10 in all. The company at
+ * CAPACITY_RANK earns most of its points at once when it confirms capacity; the others earn a
+ * point in most rounds. */
+function talkGains(rank: number) {
+  return Array.from({ length: AGENT_ROUNDS }, function (_, r) {
+    if (rank === CAPACITY_RANK) return r === CAPACITY_ROUND ? 6 : r < AGENT_ROUNDS - 1 ? 1 : 0;
+    return r < AGENT_ROUNDS - 1 && (rank + r) % 3 !== 0 ? 1 : 0;
   });
-  add(4, "them", T.a + " Indicative and non-binding.", { ty: "QUALIFY_A", tier: 1 });
-  add(4, "them", T.confQ, { ty: "QUALIFY_Q" });
-  add(
-    5,
-    "mine",
-    "That is confidential for " +
-      who +
-      ", so I’ve asked " +
-      signedIn().name +
-      " for approval to share it. I’ll come back today.",
-    { ty: "DISCLOSURE_PENDING" },
-  );
-  add(
-    5,
-    "gate",
-    "Your agent wants to share " + T.conf + " with " + them + ".",
-    { gate: "a", h: "Gate A: share confidential information?" },
-    0,
-  );
-  if (!A.decisions.a) return steps;
-  if (A.decisions.a === "approve") {
-    add(
-      5,
-      "mine",
-      "Thanks for waiting. I’m approved to share " +
-        T.conf +
-        ". Indicative and non-binding. Does that work on your side?",
-      { ty: "DISCLOSURE_GRANT", tier: 2 },
-      150,
-    );
-    add(
-      5,
-      "them",
-      "That is within our range. To be clear, I can’t make binding commitments.",
-      { ty: "QUALIFY_A" },
-      2,
-    );
-  } else {
-    add(
-      5,
-      "mine",
-      "I’m not able to share that. Can we continue without it?",
-      { ty: "DISCLOSURE_DECLINE" },
-      150,
-    );
-    add(
-      5,
-      "them",
-      "Understood. Without it, I can’t confirm we are in range.",
-      { ty: "QUALIFY_A" },
-      2,
-    );
-  }
-  const f = agentFinal(A),
-    band = bandOf(f.total);
-  add(
-    6,
-    "sys",
-    "Qualification complete. Agent qualification scored " +
-      f.q +
-      "/10. Final Match Score " +
-      f.total +
-      "/100: " +
-      band +
-      ".",
-    { final: true },
-    2,
-  );
-  if (band === "Nurture") {
-    add(
-      6,
-      "sys",
-      them +
-        " moves to Nurture. Its gaps show on ComDash, and the agent re-checks in 30 days or when either profile changes.",
-    );
-    return steps;
-  }
-  if (band === "Drop") {
-    add(6, "sys", them + " is dropped and the reason is logged. No contact for 90 days.");
-    return steps;
-  }
-  add(
-    7,
-    "mine",
-    "This looks like a strong fit. I’d like to propose a 45-minute video call. Slots: Tuesday at 10:00 a.m., Wednesday at 2:00 p.m. or Thursday at 10:30 a.m., Manila time.",
-    { ty: "MEETING_PROPOSAL" },
-  );
-  add(
-    7,
-    "them",
-    "Thanks. My mandate needs our authorized representative to confirm meetings. I’ve sent the request.",
-    { ty: "DISCLOSURE_PENDING" },
-  );
-  add(7, "sys", them + "’s authorized representative confirmed Wednesday at 2:00 p.m.", null, 139);
-  add(
-    7,
-    "gate",
-    them + " accepted a 45-minute video call on Wednesday at 2:00 p.m., Manila time.",
-    { gate: "b", h: "Gate B: confirm the meeting?" },
-    2,
-  );
-  if (!A.decisions.b) return steps;
-  if (A.decisions.b === "decline") {
-    add(
-      7,
-      "sys",
-      "You declined the meeting, so the agent closed the engagement. No contact for 90 days.",
-      null,
-      19,
-    );
-    return steps;
-  }
-  add(
-    8,
-    "booked",
-    "Wednesday at 2:00 p.m. to 2:45 p.m., Manila time, on a video call. Invites go to both companies with the handoff package attached.",
-    { ty: "MEETING_BOOKED" },
-    20,
-  );
-  add(
-    9,
-    "sys",
-    "24 hours after the meeting, the agent asks each side one question: proceed, follow up later, or not a fit. The answers recalibrate future scoring.",
-    null,
-    1,
-  );
-  return steps;
 }
-export function agentBlocked(A: AgentRun, steps: AgentStep[]) {
-  const last = steps[A.shown - 1];
-  return !!(last && last.who === "gate" && !A.decisions[last.gate!]);
+/** What each round of a talk is about, as the Shortlist shows a company's latest step. */
+const TALK_LINES = [
+  "Replied: open to talks",
+  "Asked about volumes and delivery",
+  "Reviewed your indicative pricing",
+  "Answered the qualification questions",
+  "Checked your available times",
+  "Ready to meet",
+];
+/** A candidate's Match Score out of 100 so far: its desk score plus what its talk has earned. */
+export function agentScore(run: AgentRun, c: AgentCandidate) {
+  return (
+    c.desk +
+    c.gains.slice(0, run.round).reduce(function (a, v) {
+      return a + v;
+    }, 0)
+  );
 }
-/** When the meetings the AI Lead Agent books are set for. */
-const AGENT_MEETING_TIME = "Wednesday at 2:00 p.m., Manila time";
-export function agentBook(A: AgentRun) {
-  if (A.booked) return;
-  A.booked = true;
-  const c = co(A.chosen!.id),
-    t = ensureThread(c.id);
-  t.handoff = true;
-  t.unread = true;
-  S.handoffs[c.id] = A;
-  t.msgs.push({
-    from: "sys",
-    text: "The AI Lead Agent booked a meeting for " + AGENT_MEETING_TIME + ".",
-    day: S.day,
+/** The Shortlist: the engaged candidates by current Match Score, ties by name. */
+export function agentShortlist(run: AgentRun) {
+  return run.engaged.slice().sort(function (a, b) {
+    return agentScore(run, b) - agentScore(run, a) || co(a.id).name.localeCompare(co(b.id).name);
   });
-  notify("meeting", c.id, "The AI Lead Agent booked a meeting with " + c.name);
+}
+/** The latest step of one engaged candidate's talk. */
+export function agentTalkLine(run: AgentRun, c: AgentCandidate) {
+  if (agentStopped(run)) return "Talks stopped politely";
+  if (!run.round) return "Message sent";
+  const rank = run.engaged.indexOf(c);
+  if (rank === CAPACITY_RANK && run.round > CAPACITY_ROUND)
+    return run.round === CAPACITY_ROUND + 1
+      ? "Confirmed it can take 5,000 packs a month"
+      : TALK_LINES[run.round - 1];
+  return TALK_LINES[run.round - 1];
+}
+/** The approval the run is waiting on, if any: silence never approves. */
+export function agentWaiting(run: AgentRun) {
+  return (
+    AGENT_APPROVALS.find(function (a) {
+      return a.before === run.round && !run.decisions[a.key];
+    }) ?? null
+  );
+}
+/** Whether a person declined an approval, which ends the talks with nothing booked. */
+export function agentStopped(run: AgentRun) {
+  return Object.values(run.decisions).includes("decline");
+}
+/** Whether every talk has finished, so the agent can offer the best to meet. */
+export function agentTalksDone(run: AgentRun) {
+  return run.round >= AGENT_ROUNDS && !agentStopped(run);
+}
+/** The companies the agent offers to meet once talks finish: the top of the Shortlist. */
+export function agentOffer(run: AgentRun) {
+  return agentTalksDone(run) ? agentShortlist(run).slice(0, AGENT_OFFER) : [];
+}
+/** Whether another round can be played now. */
+export function agentCanPlay(run: AgentRun) {
+  return (
+    !!run.engaged.length && run.round < AGENT_ROUNDS && !agentStopped(run) && !agentWaiting(run)
+  );
+}
+/** The meeting times the agent proposes, one per appointment, in Manila time. */
+const AGENT_SLOTS = [
+  "Tuesday at 10:00 a.m., Manila time",
+  "Wednesday at 2:00 p.m., Manila time",
+  "Thursday at 10:30 a.m., Manila time",
+];
+/** Books the appointments the person picked from the offer. */
+function agentBook(A: AgentRun, ids: string[]) {
+  A.booked = ids.map(function (id, i) {
+    return { id: id, when: AGENT_SLOTS[i % AGENT_SLOTS.length]! };
+  });
+  A.booked.forEach(function (b) {
+    const c = co(b.id),
+      t = ensureThread(c.id);
+    t.handoff = true;
+    t.unread = true;
+    S.handoffs[c.id] = A;
+    t.msgs.push({
+      from: "sys",
+      text: "The AI Lead Agent booked an appointment for " + b.when + ".",
+      day: S.day,
+    });
+    notify("meeting", c.id, "The AI Lead Agent booked an appointment with " + c.name);
+  });
   engineLog(
-    "AI Lead Agent booked " + c.name,
-    "Match Score " +
-      agentFinal(A).total +
-      " is 75 or more, and both sides approved. The agent earns no Activity Score points.",
+    "AI Lead Agent booked " + A.booked.length + " appointment" + (A.booked.length === 1 ? "" : "s"),
+    "A person chose whom to meet from the top three. The agent earns no Activity Score points.",
   );
-  toast("Meeting booked with " + c.name + ". The handoff package is in ComMail.");
+  toast(
+    A.booked.length === 1
+      ? "Appointment booked with " + co(A.booked[0]!.id).name + "."
+      : A.booked.length + " appointments booked.",
+  );
 }
 export function teamRec(c: Member): TeamRecord {
   const i = POOL.indexOf(c);
@@ -2819,16 +2704,16 @@ const ACT = {
       toast("Tell the agent what your company needs first.");
       return;
     }
-    S.agent = agentRunFor(S.forms.agentType, need);
-    S.agentHistory.push(S.agent);
-    if (!S.agent!.chosen) S.agent!.shown = agentSteps(S.agent).length;
-    S.team.agentRuns += S.agent!.top.length ? 1 : 0;
+    const run = agentRunFor(S.forms.agentType, need);
+    S.agent = run;
+    S.agentHistory.push(run);
+    S.team.agentRuns += run.engaged.length ? 1 : 0;
     engineLog(
       "AI Lead Agent started",
-      S.agent!.cands.length +
+      run.cands.length +
         " companies matched the Mandate; " +
-        S.agent!.top.length +
-        " will be engaged. Only the preview uses these results.",
+        run.engaged.length +
+        " are engaged at once. Only the preview uses these results.",
     );
     emit();
     handlers.top();
@@ -2839,40 +2724,81 @@ const ACT = {
     handlers.top();
   },
   agentNext: function () {
-    const A = S.agent!,
-      st = agentSteps(A);
-    if (A.shown >= st.length || agentBlocked(A, st)) return;
-    A.shown++;
-    if (st[A.shown - 1]!.who === "booked") agentBook(A);
+    const A = S.agent;
+    if (!A || !agentCanPlay(A)) return;
+    A.round++;
     emit();
   },
   agentPlay: function () {
-    const A = S.agent!,
-      st = agentSteps(A);
-    while (A.shown < st.length && !agentBlocked(A, st)) {
-      A.shown++;
-      if (st[A.shown - 1]!.who === "booked") agentBook(A);
-    }
+    const A = S.agent;
+    if (!A) return;
+    while (agentCanPlay(A)) A.round++;
     emit();
   },
   agentDecide: function (a: string) {
-    const p = a.split("|");
-    S.agent!.decisions[p[0] as "a" | "b"] = p[1]!;
+    const A = S.agent,
+      [key, decision] = a.split("|");
+    const approval = AGENT_APPROVALS.find(function (x) {
+      return x.key === key;
+    });
+    if (!A || !approval || (decision !== "approve" && decision !== "decline")) return;
+    if (agentWaiting(A)?.key !== approval.key) return;
+    A.decisions[approval.key] = decision;
     engineLog(
-      (p[0]! === "a" ? "Gate A " : "Gate B ") + (p[1]! === "approve" ? "approved" : "declined"),
+      (approval.key === "pricing" ? "Pricing " : "Schedule ") +
+        (decision === "approve" ? "approved" : "declined"),
       "The agent never treats silence as approval, and a person made this decision.",
     );
     emit();
   },
-  agentTab: function (t: string) {
-    S.agent!.tab = t;
+  agentPickCount: function (n: number) {
+    const A = S.agent;
+    if (!A || !agentTalksDone(A) || A.booked.length) return;
+    const offer = agentOffer(A);
+    const count = Math.min(Math.max(n, 1), offer.length);
+    A.pick = {
+      count: count,
+      ids:
+        count === offer.length
+          ? offer.map(function (c) {
+              return c.id;
+            })
+          : [],
+    };
+    emit();
+  },
+  agentPickToggle: function (id: string) {
+    const A = S.agent;
+    if (!A || A.pick.count === null || A.booked.length) return;
+    const ids = A.pick.ids.includes(id)
+      ? A.pick.ids.filter(function (x) {
+          return x !== id;
+        })
+      : A.pick.ids.length < A.pick.count
+        ? A.pick.ids.concat(id)
+        : A.pick.ids;
+    A.pick = { count: A.pick.count, ids: ids };
+    emit();
+  },
+  agentBookPicked: function () {
+    const A = S.agent;
+    if (!A || A.booked.length || A.pick.count === null || A.pick.ids.length !== A.pick.count)
+      return;
+    const offered = agentOffer(A).map(function (c) {
+      return c.id;
+    });
+    agentBook(
+      A,
+      offered.filter(function (id) {
+        return A.pick.ids.includes(id);
+      }),
+    );
     emit();
   },
   openHandoff: function (id: string) {
     const A = S.handoffs[id];
     if (!A) return;
     S.agent = A;
-    A.tab = "report";
     S.openThread = null;
     go("agent");
   },
@@ -3466,7 +3392,7 @@ function startOver() {
 }
 
 /** Screens planned for after the MVP. The after-MVP previews switch shows or hides them. */
-const AFTER_MVP_SCREENS = ["agent", "team", "engine"];
+const AFTER_MVP_SCREENS = ["team", "engine"];
 /** The route of the Pilot Preview's own screens: the Opening and the closing screen. */
 const PREVIEW_ROUTE = "preview";
 
@@ -3531,6 +3457,14 @@ function morningAfterClaim() {
 function claimMessageArrived() {
   S.claimMessageShown = true;
 }
+/** Day 14, on the agent screen: two weeks in, with the Mandate for grocery retailers set and no run
+ * started, so the presenter starts it. */
+function agentMandateSet() {
+  seedTwoWeeks();
+  S.forms.agentType = "customer";
+  S.forms.agentNeed = AGENT_TYPES.customer?.need ?? "";
+  S.agent = null;
+}
 /** How each kind of Stop state is built, from the simulation's own building blocks. The fresh
  * state is already the Opening's, and Stop 2's but for its message: Day 1, before Kalayaan Foods
  * claims. */
@@ -3540,6 +3474,7 @@ const STOP_STATES: Record<StopState, () => void> = {
   "before-claim": claimMessageArrived,
   "next-morning": morningAfterClaim,
   "two-weeks": seedTwoWeeks,
+  "agent-mandate": agentMandateSet,
 };
 /** Opens a Pilot Preview Stop, 0 being the Opening: starts the simulation over, marks it as on
  * that Stop with both later items hidden, and builds the Stop's state. The state is the same
@@ -4488,54 +4423,26 @@ function agentRunsBetween(from: number, to: number) {
   });
 }
 
-/** How far a run has played: whether the agents have started talking, and whether the final
- * Match Score has been given. */
-function agentProgress(run: AgentRun) {
-  // A booked run went through every step, even when it was set up already booked.
-  if (run.booked) return { talked: true, scored: true };
-  const seen = agentSteps(run).slice(0, run.shown);
-  return {
-    talked: seen.some(function (s) {
-      return s.who === "mine";
-    }),
-    scored: seen.some(function (s) {
-      return !!s.final;
-    }),
-  };
-}
-
-/** A candidate's seven-category Match Score out of 100, as the agent's report totals it: the chosen
- * company's final score once the run has given it, and otherwise the desk score plus any
- * qualification the candidate had, as the agent screen shows it. */
-function matchScoreOf(run: AgentRun, c: AgentCandidate) {
-  if (run.chosen?.id === c.id && agentProgress(run).scored) return agentFinal(run).total;
-  return c.desk + (c.cat7 ?? 0);
-}
-
-/** Where the chosen company's engagement stands: booked, declined, moved to Nurture, dropped,
- * waiting on Gate B, or still running. */
-function chosenEnded(run: AgentRun) {
-  if (run.booked) return "Appointment booked";
-  const progress = agentProgress(run);
-  if (!progress.talked) return "Its agent hasn’t replied yet";
-  if (!progress.scored) return "Its agent is still talking with yours";
-  const band = bandOf(agentFinal(run).total);
-  if (band === "Nurture") return "Moved to Nurture: the agent re-checks in 30 days";
-  if (band === "Drop") return "Dropped: no contact for 90 days";
-  if (run.decisions.b === "decline") return "You declined the meeting";
-  return "Waiting on you to confirm the meeting";
-}
-
-/** Where one of a run's candidates ended. */
+/** Where one of a run's candidates ended: booked, offered, still talking, stopped, or why the agent
+ * didn't engage it. */
 function candidateEnded(run: AgentRun, c: AgentCandidate) {
-  if (run.chosen?.id === c.id) return chosenEnded(run);
-  if (run.top.includes(c))
-    return agentProgress(run).talked
-      ? "Its agent talked with yours"
-      : "Engaged: its agent hasn’t replied yet";
+  if (
+    run.booked.some(function (b) {
+      return b.id === c.id;
+    })
+  )
+    return "Appointment booked";
+  if (run.engaged.includes(c)) {
+    if (agentStopped(run)) return "Talks stopped: you declined an approval";
+    if (agentOffer(run).includes(c))
+      return run.booked.length ? "Offered, not chosen" : "In the top three: waiting on your choice";
+    if (agentTalksDone(run)) return "Talked with your agent; not in the top three";
+    return run.round ? "Still talking with your agent" : "Message sent";
+  }
   if (c.status === "unclaimed") return "Not engaged: hasn’t claimed its profile";
   if (c.status === "optout") return "Not engaged: its agent is switched off";
-  return "Not engaged: scored below the three engaged";
+  if (co(c.id).silent) return "Not engaged: hasn’t replied in weeks";
+  return "Not engaged: beyond the " + AGENT_ENGAGE_LIMIT + " the agent talks to at once";
 }
 
 /** Each Figure's report lines between two days, from which its value is counted. */
@@ -4568,7 +4475,7 @@ const FIGURE_ROWS: Record<FigureKey, (from: number, to: number) => FigureRow[]> 
         return {
           id: "agent-matches-" + r + "-" + c.id,
           company: co(c.id),
-          when: "Match Score " + matchScoreOf(run, c) + "/100",
+          when: "Match Score " + agentScore(run, c) + "/100",
           detail: candidateEnded(run, c),
         };
       });
@@ -4576,16 +4483,14 @@ const FIGURE_ROWS: Record<FigureKey, (from: number, to: number) => FigureRow[]> 
   },
   "agent-appointments": function (from, to) {
     return agentRunsBetween(from, to).flatMap(function (run, r) {
-      return run.booked && run.chosen
-        ? [
-            {
-              id: "agent-appointments-" + r,
-              company: co(run.chosen.id),
-              when: AGENT_MEETING_TIME,
-              detail: "Attending: " + meetingAttendees(),
-            },
-          ]
-        : [];
+      return run.booked.map(function (b) {
+        return {
+          id: "agent-appointments-" + r + "-" + b.id,
+          company: co(b.id),
+          when: b.when,
+          detail: "Attending: " + meetingAttendees(),
+        };
+      });
     });
   },
 };

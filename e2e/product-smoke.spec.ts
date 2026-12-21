@@ -36,7 +36,7 @@ const LEVEL_FILTER = "Filter by Interest Level";
 const TABS = [
   { name: "Overview", path: "/app/dash", shows: "Next action" },
   { name: "Interest Signals", path: "/app/dash/signals", shows: TWO_WEEKS_HEADING },
-  { name: "AI Lead Agent", path: "/app/dash/agent", shows: "Preview: after the MVP" },
+  { name: "AI Lead Agent", path: "/app/dash/agent", shows: "What should your agent find?" },
   { name: "Connections", path: "/app/dash/connections", shows: "Manage connections" },
   { name: "Profile", path: "/app/dash/profile", shows: "Company description" },
 ];
@@ -328,7 +328,9 @@ test.describe("ComDash", () => {
       "Profile",
       ...FIGURE_REPORTS,
     ]);
-    await expect(panel(page, "AI Lead Agent")).toContainText("Preview: after the MVP");
+    await expect(panel(page, "AI Lead Agent")).toContainText(
+      "talks to many matching companies at once",
+    );
     // The five ComDash Figures lead the Overview, each with its change against the week before.
     await expect(page.locator(".cd-tile .cd-k")).toHaveText(comDashFigures().map((f) => f.label));
     await expect(page.locator(".cd-tile .cd-d")).toHaveCount(5);
@@ -1134,7 +1136,7 @@ test.describe("ComDash", () => {
   test("the AI Lead Agent and Profile tabs pass axe", async ({ page }) => {
     await twoWeeksIn(page);
     await tabRow(page).getByRole("link", { name: "AI Lead Agent" }).click();
-    await expect(page.getByText("Preview: after the MVP")).toBeVisible();
+    await expect(page.getByText("What should your agent find?")).toBeVisible();
     await expectAccessible(page);
     await tabRow(page).getByRole("link", { name: "Profile" }).click();
     await expect(page.getByText("Company description")).toBeVisible();
@@ -2298,12 +2300,12 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(focusPanel(page).getByText(/^1st: \d+$/)).toBeVisible();
   });
 
-  test("the AI Lead Agent preview: the Mandate form is the raised panel with Start the agent as its one solid button, and the tag stays", async ({
+  test("the AI Lead Agent preview: the Mandate form is the raised panel with Start the agent as its one solid button, with no after-MVP tag", async ({
     page,
   }) => {
     await twoWeeksIn(page);
     await openFromGuide(page, "AI Lead Agent preview", "AI Lead Agent");
-    await expect(page.locator("main").getByText("Preview: after the MVP")).toBeVisible();
+    await expect(page.locator("main").getByText("Preview: after the MVP")).toHaveCount(0);
     const form = focusPanel(page);
     await expect(form.getByRole("heading", { name: "What should your agent find?" })).toBeVisible();
     expect(await surfaceShadow(form.getByRole("heading"))).not.toBe("none");
@@ -2317,14 +2319,13 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(types.nth(1)).toHaveAttribute("aria-pressed", "true");
     await expect(types.first()).toHaveAttribute("aria-pressed", "false");
 
-    // During the run nothing is raised, and a gate's Approve is the one solid button.
+    // During the run nothing is raised, and an approval's Approve is the one solid button.
     await tap(page, "Start the agent");
-    await tap(page, "Play to next gate");
+    await tap(page, "Play to the next approval");
     await expect(page.getByText("Waiting for your approval", { exact: true })).toBeVisible();
-    await expect(page.locator("main").getByText("Preview: after the MVP")).toBeVisible();
     await expect(focusPanel(page)).toHaveCount(0);
     await solid(page, "Approve");
-    for (const name of ["Decline", "Next step", "Play to next gate"]) {
+    for (const name of ["Decline", "Next round", "Play to the next approval"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCSS(
         "background-color",
         WHITE,
@@ -2497,7 +2498,7 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await expect(heading(page, "AI Lead Agent")).toBeVisible();
     await tabTo(page, page.getByRole("button", { name: "Start the agent" }));
     await page.keyboard.press("Enter");
-    await tabTo(page, page.getByRole("button", { name: "Play to next gate" }));
+    await tabTo(page, page.getByRole("button", { name: "Play to the next approval" }));
     await page.keyboard.press("Enter");
     await tabTo(page, page.getByRole("button", { name: "Approve", exact: true }));
     await openFromGuide(page, "ComLinked team dashboard", "Team dashboard");
@@ -2530,7 +2531,7 @@ test.describe("the later screens and the Presenter Guide, on the scale and the s
     await openFromGuide(page, "AI Lead Agent preview", "AI Lead Agent");
     await expectStill(page);
     await tap(page, "Start the agent");
-    await tap(page, "Play to next gate");
+    await tap(page, "Play to the next approval");
     await expect(page.getByText("Waiting for your approval", { exact: true })).toBeVisible();
     await expectStill(page);
     await openFromGuide(page, "ComLinked team dashboard", "Team dashboard");

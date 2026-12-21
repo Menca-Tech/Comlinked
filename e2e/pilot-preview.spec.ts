@@ -56,14 +56,21 @@ const STOPS = [
   },
   {
     n: 5,
-    path: "/app/chamber?stop=5",
+    path: "/app/agent?stop=5",
+    line: "Day 14 · The member’s agent finds partners",
+    seat: COMPANY_SEAT,
+    heading: "AI Lead Agent",
+  },
+  {
+    n: 6,
+    path: "/app/chamber?stop=6",
     line: "Day 14 · ECCP’s view",
     seat: "You’re seeing ECCP’s own view. It is read-only.",
     heading: "Day 14 of the pilot",
   },
   {
-    n: 6,
-    path: "/app/preview/ask?stop=6",
+    n: 7,
+    path: "/app/preview/ask?stop=7",
     line: "What a pilot asks of ECCP",
     seat: null,
     heading: "What a pilot asks of ECCP",
@@ -71,7 +78,6 @@ const STOPS = [
 ] as const;
 type Stop = (typeof STOPS)[number];
 const stop = (n: Stop["n"]) => STOPS.find((s) => s.n === n) ?? STOPS[0];
-const FOUR_TABS = ["Overview", "Interest Signals", "Connections", "Profile"];
 const FIVE_TABS = ["Overview", "Interest Signals", "AI Lead Agent", "Connections", "Profile"];
 
 /** An address as a pattern for the end of the page's URL. */
@@ -123,7 +129,7 @@ const claimMessage = (page: Page) =>
 const emailLink = (page: Page) => page.getByRole("link", { name: "Email Richard", exact: true });
 const exploreLink = (page: Page) =>
   page.getByRole("link", { name: "Explore on your own", exact: true });
-const wayBack = (page: Page) => storyBar(page).getByRole("link", { name: "Back to stop 6" });
+const wayBack = (page: Page) => storyBar(page).getByRole("link", { name: "Back to stop 7" });
 const MANAGER_SEAT = "You’re seeing ComLinked’s community manager, working for ECCP.";
 /** The chamber screen's Focus panel: the claimed figure over the split, and the results beside it. */
 const figures = (page: Page) => page.getByRole("region", { name: "The pilot in figures" });
@@ -172,6 +178,22 @@ async function claimFromProfileCheck(page: Page, option = "Continue with Google"
   await expect(page).toHaveURL(endsWithPath(paths.product.dash));
 }
 
+/** The agent Stop's run: Start, play to each approval and approve it, then meet all three and
+ * book, as the Run of Show clicks it. Ends on the booked appointments. */
+async function runAgentToBooked(page: Page) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Start the agent").click();
+  for (let approval = 0; approval < 2; approval++) {
+    await button("Play to the next approval").click();
+    await expect(page.getByText("Waiting for your approval", { exact: true })).toBeVisible();
+    await button("Approve").click();
+  }
+  await button("Play to the next approval").click();
+  await button("All three").click();
+  await button("Book 3 appointments").click();
+  await expect(page.getByText("3 appointments booked", { exact: true })).toBeVisible();
+}
+
 /** The claim's Sign in screen offers only Google and an emailed link: no Facebook, no phone or
  * other field to fill, and no one-time code. */
 async function expectClaimSignInOnly(page: Page) {
@@ -199,7 +221,7 @@ async function claimToMatches(page: Page) {
 async function expectStop(page: Page, s: Stop) {
   await expect(page).toHaveURL(at(s.path));
   await expect(storyBar(page)).toContainText(s.line);
-  await expect(storyBar(page)).toContainText(`${s.n} of 6`);
+  await expect(storyBar(page)).toContainText(`${s.n} of ${STOPS.length}`);
   if (s.seat) await expect(storyBar(page)).toContainText(s.seat);
   await expect(mainHeading(page)).toHaveText(s.heading);
 }
@@ -286,7 +308,7 @@ function pageErrors(page: Page) {
 }
 
 test.describe("the Pilot Preview", () => {
-  test("the Opening says what it is, that nothing in it is real, lists the six Stops and offers Start", async ({
+  test("the Opening says what it is, that nothing in it is real, lists the seven Stops and offers Start", async ({
     page,
   }) => {
     await page.goto(OPENING);
@@ -302,7 +324,7 @@ test.describe("the Pilot Preview", () => {
       ),
     ).toBeVisible();
     await expect(
-      page.getByRole("region", { name: "The 6 stops" }).getByRole("listitem"),
+      page.getByRole("region", { name: `The ${STOPS.length} stops` }).getByRole("listitem"),
     ).toHaveText(STOPS.map((s) => s.line));
     await expect(page.getByRole("link", { name: "Start", exact: true })).toBeVisible();
     await expect(banner(page)).toContainText("Example data");
@@ -310,7 +332,7 @@ test.describe("the Pilot Preview", () => {
   });
 
   for (const width of [1280, 390, 360, 1440]) {
-    test(`Next alone walks the Opening and the six Stops at ${width} pixels, with no sideways scroll`, async ({
+    test(`Next alone walks the Opening and the seven Stops at ${width} pixels, with no sideways scroll`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 844 });
@@ -322,7 +344,7 @@ test.describe("the Pilot Preview", () => {
         await expectStop(page, s);
         await expect(banner(page)).toContainText("Example data");
         await noSidewaysScroll(page);
-        await expect(nextLink(page)).toHaveText(s.n === 6 ? "Start again" : "Next");
+        await expect(nextLink(page)).toHaveText(s.n === STOPS.length ? "Start again" : "Next");
         await nextLink(page).click();
       }
       await expectOpening(page);
@@ -332,7 +354,7 @@ test.describe("the Pilot Preview", () => {
   test("Back walks back one Stop at a time, and from Stop 1 opens the Opening", async ({
     page,
   }) => {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     for (const s of [...STOPS].reverse().slice(1)) {
       await backLink(page).click();
       await expectStop(page, s);
@@ -379,13 +401,13 @@ test.describe("the Pilot Preview", () => {
       "Both companies confirmed: We met.",
       "Both companies confirmed: We did business.",
     ]);
-    await expect(storyBar(page)).toContainText("4 of 6");
+    await expect(storyBar(page)).toContainText("4 of 7");
   });
 
-  test("Stop 5 opens ECCP's view, read-only, with no tools", async ({ page }) => {
-    await openStop(page, stop(4));
+  test("Stop 6 opens ECCP's view, read-only, with no tools", async ({ page }) => {
+    await openStop(page, stop(5));
     await nextLink(page).click();
-    await expectStop(page, stop(5));
+    await expectStop(page, stop(6));
     await expect(figure(page, "Claimed")).toHaveText("Claimed400 of 1,000");
     for (const tool of [
       "Member import",
@@ -398,13 +420,13 @@ test.describe("the Pilot Preview", () => {
     await expect(page.getByRole("button", { name: "Send introduction" })).toHaveCount(0);
   });
 
-  test("inside Stop 4 the Story Bar stays across a tab and a screen, and Next still opens Stop 5", async ({
+  test("inside Stop 4 the Story Bar stays across a tab and a screen, and Next opens the agent Stop", async ({
     page,
   }) => {
     await openStop(page, stop(4));
     await tabRow(page).getByRole("link", { name: "Interest Signals" }).click();
     await expect(page).toHaveURL(/\/app\/dash\/signals$/);
-    await expect(storyBar(page)).toContainText("4 of 6");
+    await expect(storyBar(page)).toContainText("4 of 7");
     await section(page, "Leads").click();
     await expect(page).toHaveURL(/\/app\/leads$/);
     await expect(storyBar(page)).toContainText("Day 14 · The member, two weeks in");
@@ -424,10 +446,10 @@ test.describe("the Pilot Preview", () => {
     );
   });
 
-  test("Stop 5's address opened in a new tab shows ECCP's view on Day 14", async ({ context }) => {
+  test("Stop 6's address opened in a new tab shows ECCP's view on Day 14", async ({ context }) => {
     const fresh = await context.newPage();
-    await fresh.goto(stop(5).path);
-    await expectStop(fresh, stop(5));
+    await fresh.goto(stop(6).path);
+    await expectStop(fresh, stop(6));
     await expect(figure(fresh, "Claimed")).toHaveText("Claimed400 of 1,000");
   });
 
@@ -435,11 +457,12 @@ test.describe("the Pilot Preview", () => {
     page,
   }) => {
     await openStop(page, stop(4));
-    expect(await tabLabels(page)).toEqual(FOUR_TABS);
+    expect(await tabLabels(page)).toEqual(FIVE_TABS);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
       "Recommended companies",
       "Interest Signals",
+      "AI Lead Agent",
       "Connections",
       "Profile",
       ...FIGURE_REPORTS,
@@ -465,9 +488,9 @@ test.describe("the Pilot Preview", () => {
     // The Company's own bar, before it has claimed: its logo leads home, with no Seat label.
     await expect(banner(page).getByRole("button", { name: "ComLinked home" })).toBeVisible();
     await expect(banner(page)).not.toContainText(/Community manager|read-only/);
-    await openStop(page, stop(5));
-    await expectPlainBar("ECCP, read-only");
     await openStop(page, stop(6));
+    await expectPlainBar("ECCP, read-only");
+    await openStop(page, stop(7));
     await expectPlainBar(null);
     await openStop(page, stop(4));
     // Two weeks in, Kalayaan Foods has added its logo, which the mark shows in place of "KF".
@@ -490,10 +513,10 @@ test.describe("the Pilot Preview", () => {
     const jumps = guideDialog(page).getByRole("navigation", {
       name: "Jump to a Pilot Preview stop",
     });
-    await expect(jumps.getByRole("link")).toHaveCount(7);
-    await jumps.getByRole("link", { name: "5. Day 14 · ECCP’s view" }).click();
+    await expect(jumps.getByRole("link")).toHaveCount(STOPS.length + 1);
+    await jumps.getByRole("link", { name: "6. Day 14 · ECCP’s view" }).click();
     await expect(guideDialog(page)).toBeHidden();
-    await expectStop(page, stop(5));
+    await expectStop(page, stop(6));
     await presenterGuide(page);
     await jumps.getByRole("link", { name: "Opening", exact: true }).click();
     await expectOpening(page);
@@ -510,7 +533,7 @@ test.describe("the Pilot Preview", () => {
       .getByRole("link", { name: "4. Day 14 · The member, two weeks in" })
       .click();
     await expectStop(page, stop(4));
-    expect(await tabLabels(page)).toEqual(FOUR_TABS);
+    expect(await tabLabels(page)).toEqual(FIVE_TABS);
   });
 
   test("switching on possible future pricing shows the switcher with its note", async ({
@@ -543,13 +566,13 @@ test.describe("the Pilot Preview", () => {
     await expect(table).toContainText("Hapag Kitchen Group");
   });
 
-  test("switching on the after-MVP previews brings back the tab, the card and the screens", async ({
+  test("the agent shows with the previews off, and switching them on brings back the team dashboard and the Engine", async ({
     page,
   }) => {
     await openStop(page, stop(4));
-    await flipSwitch(page, "After-MVP previews", true);
     expect(await tabLabels(page)).toEqual(FIVE_TABS);
     await expect(page.getByRole("heading", { name: "AI Lead Agent" })).toBeVisible();
+    await flipSwitch(page, "After-MVP previews", true);
     await guideAction(page, "ComLinked team dashboard");
     await expect(page).toHaveURL(/\/app\/team$/);
     await expect(page.getByText("ComLinked team")).toBeVisible();
@@ -624,28 +647,27 @@ test.describe("the Pilot Preview when something goes wrong", () => {
   }) => {
     await openStop(page, stop(4));
     await flipSwitch(page, "After-MVP previews", true);
-    expect(await tabLabels(page)).toEqual(FIVE_TABS);
     await nextLink(page).click();
     await expectStop(page, stop(5));
     await page.goBack();
     await expectStop(page, stop(4));
-    expect(await tabLabels(page)).toEqual(FOUR_TABS);
+    await guideAction(page, "Engine");
+    await expect(page).toHaveURL(/\/app\/dash$/);
   });
 
-  test("with the previews hidden, the after-MVP screens open the ComDash Overview", async ({
+  test("with the previews hidden, the team dashboard and the Engine open the ComDash Overview, and the agent still opens", async ({
     page,
   }) => {
     await openStop(page, stop(4));
-    for (const name of ["AI Lead Agent preview", "ComLinked team dashboard", "Engine"]) {
+    for (const name of ["ComLinked team dashboard", "Engine"]) {
       await guideAction(page, name);
       await expect(page).toHaveURL(/\/app\/dash$/);
-      expect(await tabLabels(page)).toEqual(FOUR_TABS);
+      expect(await tabLabels(page)).toEqual(FIVE_TABS);
     }
-    await flipSwitch(page, "After-MVP previews", true);
     await tabRow(page).getByRole("link", { name: "AI Lead Agent" }).click();
     await expect(page).toHaveURL(/\/app\/dash\/agent$/);
-    await flipSwitch(page, "After-MVP previews", false);
-    await expect(page).toHaveURL(/\/app\/dash$/);
+    await guideAction(page, "AI Lead Agent preview");
+    await expect(page).toHaveURL(/\/app\/agent$/);
     await flipSwitch(page, "After-MVP previews", true);
     await guideAction(page, "Engine");
     await expect(page).toHaveURL(/\/app\/engine$/);
@@ -689,7 +711,7 @@ test.describe("the Pilot Preview when something goes wrong", () => {
       .click();
     await expect(page).toHaveURL(/\/app\/dash$/);
     await expect(mainHeading(page)).toHaveText("Kalayaan Foods Inc.");
-    await expect(storyBar(page)).toContainText("1 of 6");
+    await expect(storyBar(page)).toContainText("1 of 7");
     expect(errors).toEqual([]);
   });
 
@@ -854,7 +876,7 @@ test.describe("Stop 1, the Member List and its import", () => {
     ).toBeVisible();
     await expect(memberImport(page).getByText(IMPORT_RESULT)).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("main")).not.toContainText(/\bsent\b/i);
-    await expect(storyBar(page)).toContainText("1 of 6");
+    await expect(storyBar(page)).toContainText("1 of 7");
   });
 
   test("Cancel during the Member List preview returns to the finished result", async ({ page }) => {
@@ -875,7 +897,7 @@ test.describe("Stop 1, the Member List and its import", () => {
     await expect(page.getByText("AI drafted this from the company’s website.")).toBeVisible();
     await expect(page.getByText("Claim link ready for ECCP to send")).toBeVisible();
     await expect(page.locator("main")).not.toContainText(/\bsent\b/i);
-    await expect(storyBar(page)).toContainText("1 of 6");
+    await expect(storyBar(page)).toContainText("1 of 7");
     await page.getByRole("button", { name: "Back to chamber tools" }).click();
     await expect(mainHeading(page)).toHaveText("Day 0 of the pilot");
   });
@@ -886,7 +908,7 @@ test.describe("Stop 1, the Member List and its import", () => {
     const status = page.locator("section", {
       has: page.getByRole("heading", { name: "Claim status" }),
     });
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await memberRow(page, "Maple Bay Grocers").getByRole("button").click();
     await expect(mainHeading(page)).toHaveText("Draft profile");
@@ -978,13 +1000,13 @@ test.describe("Stop 2, the message from ECCP", () => {
     await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
     await expect(mainHeading(page)).toHaveText(PROFILE_CHECK);
     await expect(claimMessage(page)).toHaveCount(0);
-    await expect(storyBar(page)).toContainText("2 of 6");
+    await expect(storyBar(page)).toContainText("2 of 7");
     await claimToMatches(page);
     await expect(page.locator(".a-leads [data-lead]")).toHaveCount(3);
     await expect(page.locator('[data-lead="nordhavn"]')).toContainText(
       "Nordhavn Freight Forwarders",
     );
-    await expect(storyBar(page)).toContainText("2 of 6");
+    await expect(storyBar(page)).toContainText("2 of 7");
   });
 
   test("with the AI Assistant off, the first message after the Claim starts empty and still sends", async ({
@@ -1007,7 +1029,7 @@ test.describe("Stop 2, the message from ECCP", () => {
     await draft.fill("Hello Nordhavn team. Could we talk about sea freight to Europe?");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.locator(".a-msg.me")).toContainText("Could we talk about sea freight");
-    await expect(storyBar(page)).toContainText("2 of 6");
+    await expect(storyBar(page)).toContainText("2 of 7");
   });
 
   test("from the keyboard, the message's button is reachable with visible focus and opens the Claim", async ({
@@ -1025,14 +1047,14 @@ test.describe("Stop 2, the message from ECCP", () => {
   });
 });
 
-test.describe("Stop 6, the ask", () => {
+test.describe("Stop 7, the ask", () => {
   const items = (page: Page, name: string) =>
     page.getByRole("region", { name, exact: true }).getByRole("listitem");
 
   test("lists the two asks, what ComLinked does, what members get, and that the pilot is free", async ({
     page,
   }) => {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await expect(items(page, "ECCP gives two things")).toHaveText([
       "Your Member List. Company names and websites only.",
       "One contact. They send each member its claim link from ECCP’s own address.",
@@ -1056,7 +1078,7 @@ test.describe("Stop 6, the ask", () => {
   test("Email Richard is a link that opens a new message to the presenter with the subject filled in", async ({
     page,
   }) => {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await expect(emailLink(page)).toHaveAttribute(
       "href",
       `mailto:${PRESENTER_ADDRESS}?subject=ECCP%20pilot%20on%20ComLinked`,
@@ -1069,7 +1091,7 @@ test.describe("Stop 6, the ask", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await noSidewaysScroll(page);
     const box = await page.getByText(PRESENTER_ADDRESS, { exact: true }).boundingBox();
     expect(box).not.toBeNull();
@@ -1085,7 +1107,7 @@ test.describe("Stop 6, the ask", () => {
   test("from the keyboard, the email link and Explore on your own come in order with visible focus", async ({
     page,
   }) => {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await emailLink(page).focus();
     await page.keyboard.press("Tab");
     await expect(exploreLink(page)).toBeFocused();
@@ -1116,7 +1138,7 @@ test.describe("Stop 6, the ask", () => {
       expect(found.moving).toEqual([]);
       expect(found.running).toBe(0);
     };
-    for (const s of [stop(2), stop(6)]) {
+    for (const s of [stop(2), stop(7)]) {
       await openStop(page, s);
       await expectStill("main");
     }
@@ -1130,20 +1152,20 @@ test.describe("Stop 6, the ask", () => {
   });
 });
 
-test.describe("exploring after Stop 6", () => {
+test.describe("exploring after Stop 7", () => {
   async function explore(page: Page) {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await exploreLink(page).click();
     await expect(page).toHaveURL(/\/app\/dash$/);
     await expect(mainHeading(page)).toHaveText("Kalayaan Foods Inc.");
   }
 
-  test("Explore on your own opens the member's side on Day 14, with one line that leads back to Stop 6", async ({
+  test("Explore on your own opens the member's side on Day 14, with one line that leads back to Stop 7", async ({
     page,
   }) => {
     await explore(page);
     await expect(storyBar(page)).toContainText(EXPLORING);
-    await expect(storyBar(page)).not.toContainText("6 of 6");
+    await expect(storyBar(page)).not.toContainText("7 of 7");
     await expect(nextLink(page)).toHaveCount(0);
     await expect(
       page
@@ -1159,19 +1181,20 @@ test.describe("exploring after Stop 6", () => {
     ).toBeVisible();
     await expect(banner(page)).toContainText("Example data");
     await wayBack(page).click();
-    await expectStop(page, stop(6));
+    await expectStop(page, stop(7));
   });
 
   test("while exploring, the later items stay hidden and the Presenter Guide's button stays away", async ({
     page,
   }) => {
     await explore(page);
-    expect(await tabLabels(page)).toEqual(FOUR_TABS);
+    expect(await tabLabels(page)).toEqual(FIVE_TABS);
     await expect(viewAs(page)).toHaveCount(0);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
       "Recommended companies",
       "Interest Signals",
+      "AI Lead Agent",
       "Connections",
       "Profile",
       ...FIGURE_REPORTS,
@@ -1186,10 +1209,10 @@ test.describe("exploring after Stop 6", () => {
     await expect(wayBack(page)).toBeVisible();
   });
 
-  test("a reload while exploring reopens Stop 6", async ({ page }) => {
+  test("a reload while exploring reopens Stop 7", async ({ page }) => {
     await explore(page);
     await page.reload();
-    await expectStop(page, stop(6));
+    await expectStop(page, stop(7));
   });
 
   for (const width of [360, 390, 1280, 1440]) {
@@ -1197,7 +1220,7 @@ test.describe("exploring after Stop 6", () => {
       page,
     }) => {
       await page.setViewportSize({ width, height: 844 });
-      await openStop(page, stop(6));
+      await openStop(page, stop(7));
       await exploreLink(page).scrollIntoViewIfNeeded();
       await exploreLink(page).click();
       await expect(page).toHaveURL(/\/app\/dash$/);
@@ -1244,11 +1267,11 @@ async function openChamberTools(page: Page) {
   await expect(mainHeading(page)).toHaveText("Day 14 of the pilot");
 }
 
-test.describe("Stop 5, ECCP's Activity View", () => {
+test.describe("Stop 6, ECCP's Activity View", () => {
   test("names ECCP and Day 14 of the pilot, and leads with 400 of 1,000 claimed beside 3 deals and 2 wins", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const head = page.locator("main header");
     await expect(head).toContainText("ECCP on ComLinked");
     await expect(head).toContainText("Read-only");
@@ -1266,7 +1289,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("the bar splits in proportion to 200, 160, 40 and 600, and is hidden from assistive technology", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const widths = await splitSegments(page).evaluateAll((els) =>
       els.map((el) => el.getBoundingClientRect().width),
     );
@@ -1285,7 +1308,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("the status filter starts on All 1,000, where each status shows its chamber-wide count and six examples, and a chip shows its whole group of examples", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await expect(page.getByRole("heading", { name: "1,000 members" })).toBeVisible();
     await expect(membersPanel(page)).toContainText(EXAMPLE_LINE);
     await expect(statusFilter(page).getByRole("button")).toHaveText([
@@ -1330,7 +1353,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("Show all 20 examples under Active chooses the Active chip, and moves focus to it", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await showAll(page, 20).click();
     await expect(chip(page, "Active")).toHaveAttribute("aria-pressed", "true");
     await expect(chip(page, "Active")).toBeFocused();
@@ -1345,7 +1368,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("each row shows the member under its status in words, and nothing else about it", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await expect(statusOf(page, "Kalayaan Foods Inc.")).toHaveText("Active");
     await chip(page, "Active").click();
     await expect(memberRow(page, "Nordhavn Freight Forwarders")).toHaveCount(1);
@@ -1364,7 +1387,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   });
 
   test("a member that has claimed and one that has not show different marks", async ({ page }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const mark = (name: string) =>
       memberRow(page, name)
         .locator("[aria-hidden='true']")
@@ -1384,7 +1407,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("Northline Logistics, with a message waiting, comes first among the not yet claimed, saying nothing of who is waiting", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await expect(page.getByText("A member is waiting")).toHaveCount(1);
     await chip(page, "Not yet claimed").click();
     const first = memberRows(page).first();
@@ -1396,7 +1419,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("the side column shows the two wins, then the ten Monthly Top Companies under ECCP's name", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const wins = sideColumn(page).getByRole("article");
     await expect(wins).toHaveCount(2);
     await expect(wins.first()).toContainText(
@@ -1414,7 +1437,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("Wins shows the same Success Wall and Monthly Top Companies as the side column", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await expect(sideColumn(page).getByRole("article")).toHaveCount(2);
     const wall = await sideColumn(page).getByRole("article").allTextContents();
     const top = await sideColumn(page)
@@ -1430,7 +1453,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("in the Chamber Contact's Seat the status filter and its Show all buttons are the only controls on the screen", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const controls = page
       .locator("main")
       .locator(
@@ -1456,7 +1479,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const edges = await memberRows(page).evaluateAll((els) =>
       els.map((el) => Math.round(el.getBoundingClientRect().x)),
     );
@@ -1473,7 +1496,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   test("on a laptop the figure spans the width, and the members sit in two columns beside the side column", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const lead = await figures(page).boundingBox();
     const list = await membersPanel(page).boundingBox();
     const side = await sideColumn(page).boundingBox();
@@ -1490,7 +1513,7 @@ test.describe("Stop 5, ECCP's Activity View", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await chip(page, "Not yet claimed").click();
     const name = memberRow(page, "Sterling Rivera Insurance Brokers").locator("strong");
     await expect(name).toBeVisible();
@@ -1513,14 +1536,14 @@ test.describe("Stop 5, ECCP's Activity View", () => {
   });
 });
 
-test.describe("the side step from Stop 5", () => {
+test.describe("the side step from Stop 6", () => {
   test("opens the community manager's side on the same day, with an introduction ready", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await expect(storyBar(page)).toContainText(MANAGER_SEAT);
-    await expect(storyBar(page)).toContainText("5 of 6");
+    await expect(storyBar(page)).toContainText("6 of 7");
     await expect(banner(page)).toContainText("Community manager for ECCP");
     await expect(mainHeading(page)).toHaveText("Day 14 of the pilot");
     await expect(page.locator("main .cd-head")).not.toContainText("Read-only");
@@ -1541,7 +1564,7 @@ test.describe("the side step from Stop 5", () => {
   test("sending the introduction confirms, and ECCP's view then shows 39 needing an intro", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await page.getByRole("button", { name: "Send introduction" }).click();
     await expect(page.getByText("Introduction sent to both companies.")).toBeVisible();
@@ -1554,13 +1577,13 @@ test.describe("the side step from Stop 5", () => {
     await chip(page, "Active").click();
     await expect(statusOf(page, "Lakbay Hotels")).toHaveText("Active");
     await nextLink(page).click();
-    await expectStop(page, stop(6));
+    await expectStop(page, stop(7));
   });
 
   test("a draft opened on the community manager's side closes on the way back to ECCP's view", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await memberRow(page, "Maple Bay Grocers").getByRole("button").click();
     await expect(mainHeading(page)).toHaveText("Draft profile");
@@ -1569,20 +1592,20 @@ test.describe("the side step from Stop 5", () => {
     await expect(page.getByRole("button", { name: "Back to chamber tools" })).toHaveCount(0);
   });
 
-  test("Next opens Stop 6 from the community manager's side too", async ({ page }) => {
-    await openStop(page, stop(5));
+  test("Next opens Stop 7 from the community manager's side too", async ({ page }) => {
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await nextLink(page).click();
-    await expectStop(page, stop(6));
+    await expectStop(page, stop(7));
     await backLink(page).click();
-    await expectStop(page, stop(5));
+    await expectStop(page, stop(6));
     await expect(sideStep(page)).toBeVisible();
   });
 
   test("the pickers offer only members that have claimed, those needing an intro first", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await page.locator("#f-a").click();
     const options = page.getByRole("option");
@@ -1595,7 +1618,7 @@ test.describe("the side step from Stop 5", () => {
   });
 
   test("choosing the same member twice is refused", async ({ page }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await page.locator("#f-b").click();
     await page.getByRole("option", { name: "Lakbay Hotels" }).click();
@@ -1608,7 +1631,7 @@ test.describe("the side step from Stop 5", () => {
   test("from the keyboard, the side step, the filters and the tools come in order with visible focus", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).focus();
     await expectVisibleFocus(page);
     await page.keyboard.press("Tab");
@@ -1637,7 +1660,7 @@ test.describe("the side step from Stop 5", () => {
   });
 
   test("with reduced motion, nothing moves when the Seat changes", async ({ page }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).click();
     await backToView(page).click();
     const durations = await page
@@ -1752,7 +1775,7 @@ test.describe("the Activity View's layout and accessibility", () => {
       await page.setViewportSize({ width, height: 844 });
       await openStop(page, stop(1));
       await noSidewaysScroll(page);
-      await openStop(page, stop(5));
+      await openStop(page, stop(6));
       await noSidewaysScroll(page);
       await sideStep(page).click();
       await expect(storyBar(page)).toContainText(MANAGER_SEAT);
@@ -1761,7 +1784,7 @@ test.describe("the Activity View's layout and accessibility", () => {
   }
 
   test("both Seats pass axe", async ({ page }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await expectAccessible(page);
     await chip(page, "Not yet claimed").click();
     await expectAccessible(page);
@@ -1813,7 +1836,7 @@ test.describe("the Opening and the ask, in two panels", () => {
     await noSidewaysScroll(page);
   }
 
-  test("the Opening is one frame on a laptop: navy with what it is, white with the six Stops by day and Start", async ({
+  test("the Opening is one frame on a laptop: navy with what it is, white with the seven Stops by day and Start", async ({
     page,
   }) => {
     await page.goto(OPENING);
@@ -1829,7 +1852,9 @@ test.describe("the Opening and the ask, in two panels", () => {
     await expect(navy(page)).toContainText(
       "ECCP has not joined ComLinked. Every company, person and figure here is invented.",
     );
-    await expect(white(page).getByRole("heading", { name: "The 6 stops" })).toBeVisible();
+    await expect(
+      white(page).getByRole("heading", { name: `The ${STOPS.length} stops` }),
+    ).toBeVisible();
     const stops = white(page).getByRole("listitem");
     await expect(stops).toHaveText(STOPS.map((s) => s.line));
     // The day sits beside each Stop, to its left on the same line, and the last Stop has none.
@@ -1845,7 +1870,15 @@ test.describe("the Opening and the ask, in two panels", () => {
         };
       }),
     );
-    expect(rows.map((row) => row.day)).toEqual(["Day 0", "Day 1", "Day 2", "Day 14", "Day 14", ""]);
+    expect(rows.map((row) => row.day)).toEqual([
+      "Day 0",
+      "Day 1",
+      "Day 2",
+      "Day 14",
+      "Day 14",
+      "Day 14",
+      "",
+    ]);
     expect(rows.slice(0, 5).every((row) => row.beside)).toBe(true);
     await expect(white(page).getByRole("link", { name: "Start", exact: true })).toBeVisible();
   });
@@ -1853,7 +1886,7 @@ test.describe("the Opening and the ask, in two panels", () => {
   test("the ask closes the walk in the same two panels: navy with what ECCP gives and that it is free, white with the rest", async ({
     page,
   }) => {
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await expect(focusPanel(page)).toHaveCount(1);
     expect(await background(navy(page))).not.toBe(WHITE);
     expect(await background(white(page))).toBe(WHITE);
@@ -1886,7 +1919,7 @@ test.describe("the Opening and the ask, in two panels", () => {
     await page.goto(OPENING);
     await expectOpening(page);
     await expectStacked(page);
-    await openStop(page, stop(6));
+    await openStop(page, stop(7));
     await expectStacked(page);
   });
 });
@@ -1914,7 +1947,7 @@ test.describe("the Story Bar, a slim second row of the header", () => {
       );
       nextEdges.push(Math.round((next?.x ?? 0) + (next?.width ?? 0)), Math.round(next?.y ?? 0));
     }
-    // The same right edge and the same line on all six Stops.
+    // The same right edge and the same line on every Stop.
     expect(new Set(nextEdges.filter((_, i) => i % 2 === 0)).size).toBe(1);
     expect(new Set(nextEdges.filter((_, i) => i % 2 === 1)).size).toBe(1);
   });
@@ -1944,7 +1977,7 @@ test.describe("the Story Bar, a slim second row of the header", () => {
       text.evaluate((el) =>
         Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
       );
-    for (const s of STOPS.filter((other) => other.n !== 5)) {
+    for (const s of STOPS.filter((other) => other.n !== 6)) {
       await openStop(page, s);
       const titleLines = await lines(storyBar(page).getByText(s.line, { exact: true }));
       const seatLines = s.seat ? await lines(storyBar(page).getByText(s.seat, { exact: true })) : 0;
@@ -1965,7 +1998,7 @@ test.describe("the Story Bar, a slim second row of the header", () => {
 
   test("on a phone the side step takes its own row under the Seat line", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     const seat = await storyBar(page)
       .getByText("You’re seeing ECCP’s own view. It is read-only.", { exact: true })
       .boundingBox();
@@ -1976,7 +2009,7 @@ test.describe("the Story Bar, a slim second row of the header", () => {
 });
 
 test.describe("Stop 4, ComDash Overview", () => {
-  test("Next action is the one raised panel, across the width, with Interest Signals wide below it and Connections and Profile stacked beside", async ({
+  test("Next action is the one raised panel, across the width, with Interest Signals wide below it and the agent, Connections and Profile stacked beside", async ({
     page,
   }) => {
     await openStop(page, stop(4));
@@ -1985,11 +2018,12 @@ test.describe("Stop 4, ComDash Overview", () => {
     await expect(focusPanel(page)).toContainText("Finish today’s leads");
     const shadow = (panel: Locator) => panel.evaluate((el) => getComputedStyle(el).boxShadow);
     expect(await shadow(focusPanel(page))).not.toBe("none");
-    for (const title of ["Interest Signals", "Connections", "Profile"]) {
+    for (const title of ["Interest Signals", "AI Lead Agent", "Connections", "Profile"]) {
       expect([title, await shadow(panelTitled(page, title))]).toEqual([title, "none"]);
     }
     const lead = await focusPanel(page).boundingBox();
     const signals = await panelTitled(page, "Interest Signals").boundingBox();
+    const agent = await panelTitled(page, "AI Lead Agent").boundingBox();
     const connections = await panelTitled(page, "Connections").boundingBox();
     const profile = await panelTitled(page, "Profile").boundingBox();
     const right = (box: typeof lead) => Math.round((box?.x ?? 0) + (box?.width ?? 0));
@@ -1998,7 +2032,9 @@ test.describe("Stop 4, ComDash Overview", () => {
     expect(right(lead)).toBe(right(connections));
     expect(foot(lead)).toBeLessThan(signals?.y ?? 0);
     expect(signals?.width ?? 0).toBeGreaterThan((connections?.width ?? 0) * 1.5);
-    expect(Math.round(connections?.y ?? 0)).toBe(Math.round(signals?.y ?? -1));
+    expect(Math.round(agent?.y ?? 0)).toBe(Math.round(signals?.y ?? -1));
+    expect(Math.round(connections?.x ?? 0)).toBe(Math.round(agent?.x ?? -1));
+    expect(connections?.y ?? 0).toBeGreaterThan(foot(agent));
     expect(Math.round(profile?.x ?? 0)).toBe(Math.round(connections?.x ?? -1));
     expect(profile?.y ?? 0).toBeGreaterThan(foot(connections));
     // Each stacked card is as tall as its content, not stretched to the wide column's height.
@@ -2055,11 +2091,10 @@ test.describe("Stop 4, ComDash Overview", () => {
     expect(await underline()).toBe("underline");
   });
 
-  test("with the later items switched on, the AI Lead Agent card joins the narrow column and no card is left half empty", async ({
+  test("the AI Lead Agent card sits in the narrow column and no card is left half empty", async ({
     page,
   }) => {
     await openStop(page, stop(4));
-    await flipSwitch(page, "After-MVP previews", true);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
       "Recommended companies",
@@ -2098,6 +2133,7 @@ test.describe("Stop 4, ComDash Overview", () => {
       "Next action",
       "Recommended companies",
       "Interest Signals",
+      "AI Lead Agent",
       "Connections",
       "Profile",
       ...FIGURE_REPORTS,
@@ -2121,7 +2157,7 @@ test.describe("the four reference screens from the keyboard and with reduced mot
     await page.keyboard.press("Tab");
     await expect(nextLink(page)).toBeFocused();
     await expectVisibleFocus(page);
-    for (const tab of FOUR_TABS) {
+    for (const tab of FIVE_TABS) {
       await page.keyboard.press("Tab");
       await expect(tabRow(page).getByRole("link", { name: tab, exact: true })).toBeFocused();
       await expectVisibleFocus(page);
@@ -2142,7 +2178,7 @@ test.describe("the four reference screens from the keyboard and with reduced mot
   test("on the community manager's side the chips, Show all and the member rows come in order, and a row opens its draft", async ({
     page,
   }) => {
-    await openStop(page, stop(5));
+    await openStop(page, stop(6));
     await sideStep(page).focus();
     await page.keyboard.press("Enter");
     await expect(backToView(page)).toBeFocused();
@@ -2171,7 +2207,7 @@ test.describe("the four reference screens from the keyboard and with reduced mot
     await page.goto(OPENING);
     await expectOpening(page);
     await still();
-    for (const n of [1, 4, 6, 5] as const) {
+    for (const n of [1, 4, 7, 6] as const) {
       await openStop(page, stop(n));
       await still();
     }
@@ -2570,13 +2606,17 @@ test.describe("the Run of Show", () => {
     await nextLink(page).click();
 
     await expectStop(page, stop(5));
+    await runAgentToBooked(page);
+    await nextLink(page).click();
+
+    await expectStop(page, stop(6));
     await statusFilter(page).getByRole("button", { name: "Needs an intro 40" }).click();
     await sideStep(page).click();
     await page.getByRole("button", { name: "Send introduction" }).click();
     await backToView(page).click();
     await nextLink(page).click();
 
-    await expectStop(page, stop(6));
+    await expectStop(page, stop(7));
     await expect(page.getByText("ECCP gives two things")).toBeVisible();
     await expect(emailLink(page)).toBeVisible();
 
@@ -2590,11 +2630,11 @@ test.describe("the Run of Show", () => {
 
 test.describe("the chamber of 1,000, with 100 named examples", () => {
   for (const width of [360, 390]) {
-    test(`at ${width} pixels, 1,000 and the example line fit on Stop 1 and Stop 5 with no sideways scroll`, async ({
+    test(`at ${width} pixels, 1,000 and the example line fit on Stop 1 and Stop 6 with no sideways scroll`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 844 });
-      for (const s of [stop(1), stop(5)]) {
+      for (const s of [stop(1), stop(6)]) {
         await openStop(page, s);
         const line = membersPanel(page).getByText(EXAMPLE_LINE, { exact: true });
         await expect(line).toBeVisible();
@@ -2679,7 +2719,7 @@ test.describe("the walk: Stop 2's claim in three clicks to a filled-in ComDash, 
         "aria-current",
         "page",
       );
-      await expect(storyBar(page)).toContainText("2 of 6");
+      await expect(storyBar(page)).toContainText("2 of 7");
     });
   }
 
@@ -2753,6 +2793,80 @@ test.describe("the walk: Stop 2's claim in three clicks to a filled-in ComDash, 
     const values = await page.locator(".cd-tile .cd-v").allTextContents();
     expect(values).toHaveLength(5);
     expect(values.every((v) => Number(v) > 0)).toBe(true);
+  });
+});
+
+test.describe("Stop 5, the member's agent finds partners, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const shortlist = (page: Page) =>
+    page.getByRole("list", { name: "Shortlist" }).getByRole("listitem");
+
+  test("from Stop 4, the agent talks to 13 at once, re-sorts, books three, raises the Figure, and leads on to Stop 6", async ({
+    page,
+  }) => {
+    await openStop(page, stop(4));
+    await nextLink(page).click();
+    await expectStop(page, stop(5));
+    await expect(page.getByLabel("What your company needs")).toHaveValue(
+      "Grocery retailers for our banana chips and frozen lumpia",
+    );
+    await page.getByRole("button", { name: "Start the agent", exact: true }).click();
+    await expect(shortlist(page)).toHaveCount(13);
+    const fourth = await shortlist(page).nth(3).locator("strong").textContent();
+    await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByRole("button", { name: "Next round", exact: true }).click();
+    await expect(shortlist(page).first()).toContainText(fourth ?? "");
+    await expect(shortlist(page).first()).toContainText("Up from 4th");
+    await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: "These are the top three. Book appointments with all three, two or one?",
+      }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "All three", exact: true }).click();
+    await page.getByRole("button", { name: "Book 3 appointments", exact: true }).click();
+    await expect(page.getByText("3 appointments booked", { exact: true })).toBeVisible();
+    await expect(page.getByText(/After the Pilot, the agent can carry a deal on/)).toBeVisible();
+    await noSidewaysScroll(page);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      page
+        .getByRole("list")
+        .getByRole("link", { name: new RegExp(`^${comDashFigure("agent-appointments").label}`) }),
+    ).toContainText("4"); // the one booked two weeks in, and these three
+    await nextLink(page).click();
+    await expectStop(page, stop(6));
+  });
+
+  test("choosing two keeps booking off until two are picked", async ({ page }) => {
+    await openStop(page, stop(5));
+    await page.getByRole("button", { name: "Start the agent", exact: true }).click();
+    for (let approval = 0; approval < 2; approval++) {
+      await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+    await page.getByRole("button", { name: "Two", exact: true }).click();
+    const book = page.getByRole("button", { name: "Book 2 appointments", exact: true });
+    await expect(book).toBeDisabled();
+    await page.getByRole("checkbox").first().click();
+    await expect(book).toBeDisabled();
+    await page.getByRole("checkbox").nth(1).click();
+    await expect(book).toBeEnabled();
+  });
+
+  test("declining pricing stops the talks with nothing booked", async ({ page }) => {
+    await openStop(page, stop(5));
+    await page.getByRole("button", { name: "Start the agent", exact: true }).click();
+    await page.getByRole("button", { name: "Play to the next approval", exact: true }).click();
+    await page.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(page.getByText("Talks stopped", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start again", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Book/ })).toHaveCount(0);
   });
 });
 

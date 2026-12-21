@@ -2,8 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InterestSignalsCard, SummaryCards } from "@/components/product/comdash/summary-cards";
-import { comDashTabs } from "@/components/product/comdash/tabs";
-import { act, comDashFigures, getState, openStop } from "@/services/comlinked";
+import { COMDASH_TABS } from "@/components/product/comdash/tabs";
+import { act, comDashFigures, getState, laterItemShown, openStop } from "@/services/comlinked";
 
 describe("the Overview's Interest Signals card", () => {
   beforeEach(() => {
@@ -56,8 +56,9 @@ describe("the Overview's Interest Signals card", () => {
   });
 });
 
-describe("ComDash and the after-MVP previews switch", () => {
+describe("ComDash and the AI Lead Agent, part of the Pilot", () => {
   const cardTitles = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  const FIVE_TABS = ["Overview", "Interest Signals", "AI Lead Agent", "Connections", "Profile"];
 
   beforeEach(() => vi.useFakeTimers());
 
@@ -65,29 +66,13 @@ describe("ComDash and the after-MVP previews switch", () => {
     act.demoActive();
     render(<SummaryCards />);
     expect(cardTitles()).toEqual(["Interest Signals", "AI Lead Agent", "Connections", "Profile"]);
-    expect(comDashTabs().map((t) => t.label)).toEqual([
-      "Overview",
-      "Interest Signals",
-      "AI Lead Agent",
-      "Connections",
-      "Profile",
-    ]);
+    expect(COMDASH_TABS.map((t) => t.label)).toEqual(FIVE_TABS);
   });
 
-  it("shows four tabs and three Overview cards in the Pilot Preview, until the switch is on", () => {
+  it("shows the agent's card in the Pilot Preview with the previews switch off", () => {
     openStop(4);
-    const { unmount } = render(<SummaryCards />);
-    expect(cardTitles()).toEqual(["Interest Signals", "Connections", "Profile"]);
-    expect(comDashTabs().map((t) => t.label)).toEqual([
-      "Overview",
-      "Interest Signals",
-      "Connections",
-      "Profile",
-    ]);
-    unmount();
-    act.toggleLaterItem("previews");
+    expect(laterItemShown("previews")).toBe(false);
     render(<SummaryCards />);
-    expect(cardTitles()).toContain("AI Lead Agent");
-    expect(comDashTabs().map((t) => t.label)).toContain("AI Lead Agent");
+    expect(cardTitles()).toEqual(["Interest Signals", "AI Lead Agent", "Connections", "Profile"]);
   });
 });

@@ -617,10 +617,23 @@ export interface Flags {
 
 export interface AgentCandidate {
   id: string;
+  /** The six desk categories of the Match Score, scored before any talk. */
   cats: number[];
+  /** Their sum, out of 90. */
   desk: number;
   status: "agent" | "unclaimed" | "optout";
-  cat7?: number;
+  /** For an engaged candidate, the qualification points (the seventh category, out of 10) each
+   * round of its talk earns. Empty for a candidate the agent didn't engage. */
+  gains: number[];
+}
+
+/** The two moments a person must approve before the agent shares more. */
+export type AgentApproval = "pricing" | "schedule";
+
+/** An appointment the agent booked: with whom, and when. */
+export interface AgentBooking {
+  id: string;
+  when: string;
 }
 
 export interface AgentRun {
@@ -628,25 +641,16 @@ export interface AgentRun {
   day: number;
   type: string;
   need: string;
+  /** Every company the Mandate found, by desk score. */
   cands: AgentCandidate[];
-  top: AgentCandidate[];
-  chosen: AgentCandidate | null;
-  shown: number;
-  decisions: { a?: string; b?: string };
-  tab: string;
-  booked: boolean;
-}
-
-export interface AgentStep {
-  st: number;
-  who: "sys" | "short" | "mine" | "them" | "gate" | "booked";
-  x: string;
-  t: string;
-  ty?: string;
-  tier?: number;
-  gate?: "a" | "b";
-  h?: string;
-  final?: boolean;
+  /** The candidates the agent talks to at once: the eligible ones, up to the engagement limit. */
+  engaged: AgentCandidate[];
+  /** How many rounds of talks have been played. */
+  round: number;
+  decisions: Partial<Record<AgentApproval, "approve" | "decline">>;
+  /** How many of the top three the person chose to meet, and which ones. */
+  pick: { count: number | null; ids: string[] };
+  booked: AgentBooking[];
 }
 
 export interface TeamRecord {
@@ -794,7 +798,8 @@ export type LaterItem = keyof LaterItems;
 export type Seat = "community-manager" | "company" | "chamber-contact";
 
 /** How a Stop's state is prepared. The simulation builds each one. */
-export type StopState = "opening" | "member-list" | "before-claim" | "next-morning" | "two-weeks";
+export type StopState =
+  "opening" | "member-list" | "before-claim" | "next-morning" | "two-weeks" | "agent-mandate";
 
 /** A way from a Stop to the same screen in another Seat, and the words of the way there and back. */
 export interface SideStep {
