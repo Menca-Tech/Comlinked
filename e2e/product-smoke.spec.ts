@@ -1,8 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { comDashFigures } from "../src/services/comlinked";
 import {
   arrival,
+  comDashFigure,
   expectStill,
   focusPanel,
   fromGuide,
@@ -13,6 +15,10 @@ import {
   tabTo,
   WHITE,
 } from "./demo-helpers";
+
+/** The headings of the five ComDash Figures' reports, in order, read from the Service Seam, where
+ * the Figures' wording is pinned once. */
+const FIGURE_REPORTS = comDashFigures().map((f) => f.report);
 
 // The product runs on a browser-held simulation, and a full page load resets it by
 // design, so these tests navigate by clicking rather than with page.goto.
@@ -62,20 +68,21 @@ async function openTab(page: Page, name: string) {
   );
 }
 
-/** Claims the profile and stops on the three day-one matches. */
-async function claimToMatches(page: Page) {
+/** Claims a new company, which lands on ComDash, with pricing off as the Demo starts. */
+async function claimNewCompany(page: Page) {
   await page.goto("/app/claim");
   await tap(page, "Claim your profile");
   await page.locator("#claim-auth").check();
   await tap(page, "Confirm and claim");
   await tap(page, "Continue with Google");
+  await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
 }
 
-/** Claims a new company and opens ComDash, with pricing off as the Demo starts. */
-async function claimNewCompany(page: Page) {
-  await claimToMatches(page);
-  await tap(page, "Go to my ComDash");
-  await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
+/** Claims the profile, then opens the three day-one matches, one click from ComDash. */
+async function claimToMatches(page: Page) {
+  await claimNewCompany(page);
+  await page.getByRole("link", { name: "Open Matches" }).click();
+  await expect(page.getByRole("heading", { name: "Meet your 3 matches today" })).toBeVisible();
 }
 
 /** Switches possible future pricing on from the guide, which opens ComDash on Free member. */
@@ -168,6 +175,7 @@ test.describe("on a phone", () => {
     await page.locator("#claim-auth").check();
     await tap(page, "Confirm and claim");
     await tap(page, "Continue with Google");
+    await page.getByRole("link", { name: "Open Matches" }).click();
 
     await page.locator('[data-lead="maple"]').getByRole("button", { name: "Connect" }).click();
     await expect(page.locator('[data-lead="maple"]')).toContainText("Connected");
@@ -282,7 +290,8 @@ test.describe("ComDash", () => {
     await claimNewCompany(page);
     await expect(panel(page, "Next action")).toContainText("Finish today’s leads");
     await expect(panel(page, "Next action")).toContainText("Shown because");
-    await expect(panel(page, "Interest Signals")).toContainText("Messages");
+    await expect(panel(page, "Interest Signals")).not.toContainText("Messages");
+    await expect(panel(page, "Interest Signals")).toContainText(comDashFigure("search").label);
     // One day since the claim: one bar, named under it, and the same in words.
     const visibility = panel(page, "Interest Signals").locator("figure");
     await expect(visibility.locator("li")).toHaveCount(1);
@@ -292,16 +301,18 @@ test.describe("ComDash", () => {
     );
     await expect(page.getByText(/^#\d+ of \d+ in /)).toHaveCount(0);
     await expect(page.locator(".dv2-ring")).toHaveCount(0);
-    await openTab(page, "Interest Signals");
     await expect(page.getByText("Comparisons start after your first two weeks.")).toBeVisible();
     await expect(page.locator(".cd-tile .cd-d")).toHaveCount(0);
+    await expect(
+      page.locator(".cd-tile", { hasText: comDashFigure("agent-appointments").label }),
+    ).toContainText("0");
+    await openTab(page, "Interest Signals");
     await expect(panel(page, "Visibility by day").locator(".cd-ph")).toHaveText(
       /Since you claimed your profile on Day 1$/,
     );
     await expect(
       page.getByText("An industry shows here once 3 or more of its companies are interested."),
     ).toBeVisible();
-    await expect(page.locator(".cd-tile", { hasText: "Profile saves" })).toContainText("0");
   });
 
   test("Two weeks in: Interest Signals fills every panel and the Overview shows four cards", async ({
@@ -310,33 +321,28 @@ test.describe("ComDash", () => {
     await twoWeeksIn(page);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "AI Lead Agent",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
     await expect(panel(page, "AI Lead Agent")).toContainText("Preview: after the MVP");
-    await expect(page.locator(".cd-tile")).toHaveCount(0);
+    // The five ComDash Figures lead the Overview, each with its change against the week before.
+    await expect(page.locator(".cd-tile .cd-k")).toHaveText(comDashFigures().map((f) => f.label));
+    await expect(page.locator(".cd-tile .cd-d")).toHaveCount(5);
+    const views = page
+      .locator(".cd-tile", { hasText: comDashFigure("views").label })
+      .locator(".cd-d");
+    await expect(views).toContainText("▲");
+    await expect(views).toContainText("4 more than before");
     await expect(page.getByText("Recent wins")).toHaveCount(0);
     await expectAccessible(page);
 
     await openTab(page, "Interest Signals");
     await expect(page.locator(".cd-empty")).toHaveCount(0);
-    await expect(page.locator(".cd-tile .cd-k")).toHaveText([
-      "Search appearances",
-      "Recommendations",
-      "Messages",
-      "Introductions",
-      "Profile views",
-      "Profile saves",
-    ]);
-    // Messages is the tab's Focus panel: the one raised tile among the six.
-    await expect(focusPanel(page)).toHaveCount(1);
-    await expect(focusPanel(page).locator(".cd-k")).toHaveText("Messages");
-    await expect(page.locator(".cd-tile .cd-d")).toHaveCount(6);
-    const messages = page.locator(".cd-tile", { hasText: "Messages" }).locator(".cd-d");
-    await expect(messages).toContainText("▲");
-    await expect(messages).toContainText("1 more than before");
+    await expect(page.locator(".cd-tile")).toHaveCount(0);
     const chart = panel(page, "Visibility by day");
     // One bar or tick for each of the 14 days, and a legend that also reads the latest day.
     await expect(chart.locator(".db-day")).toHaveCount(14);
@@ -371,22 +377,23 @@ test.describe("ComDash", () => {
     await expectAccessible(page);
   });
 
-  test("Interest Signals leads with the Messages tile, in the compact density and the shared parts", async ({
+  test("the ComDash Figures are flat tiles in the sans face, and Interest Signals keeps the compact density and the shared parts", async ({
     page,
   }) => {
     await twoWeeksIn(page);
-    await openTab(page, "Interest Signals");
-    const focus = focusPanel(page);
-    await expect(focus).toHaveCount(1);
-    await expect(focus).toContainText("Messages");
-    // It is raised, and the other five tiles are flat.
+    // Every Figure tile is flat: the Overview's one raised panel is Next action.
     const raised = await page
       .locator(".cd-tile")
       .evaluateAll((tiles) => tiles.map((tile) => getComputedStyle(tile).boxShadow !== "none"));
-    expect(raised).toEqual([false, false, true, false, false, false]);
+    expect(raised).toEqual([false, false, false, false, false]);
     // Figures are in the sans face, and table headers in sentence case.
     const figure = page.locator(".cd-tile .cd-v").first();
     expect(await figure.evaluate((el) => getComputedStyle(el).fontFamily)).not.toContain("Serif");
+    await openTab(page, "Interest Signals");
+    // Interested companies is the tab's Focus panel: its one raised panel.
+    await expect(focusPanel(page)).toHaveCount(1);
+    await expect(focusPanel(page).getByRole("heading")).toHaveText(TWO_WEEKS_HEADING);
+    expect(await surfaceShadow(focusPanel(page))).not.toBe("none");
     const headers = page.getByRole("columnheader");
     await expect(headers).toHaveText(["Company", "Interest Level", "Latest signal", "Action"]);
     const cases = await headers.evaluateAll((cells) =>
@@ -972,7 +979,9 @@ test.describe("ComDash", () => {
     await expect(companyRow(page, "hapag")).toContainText("Intent score");
     await expect(companyRow(page, "oc-bagwis")).toHaveCount(0);
     await expect(table.getByRole("button", { name: "Unlock on Pro" })).toHaveCount(3);
-    // "Send my agent" is outlined on every row, so no tier adds a second solid button.
+    // "Send my agent" is outlined on every row, so no tier adds a second solid button. The pointer
+    // moves off the table first, so the colour read is not a hover.
+    await page.mouse.move(0, 0);
     await expect(
       page.getByRole("button", { name: "Send my agent to Hapag Kitchen Group" }),
     ).toHaveCSS("background-color", WHITE);
@@ -1148,14 +1157,17 @@ test.describe("ComDash", () => {
     });
   }
 
-  test("at 360 pixels the tiles form 2 by 3 and the drawer fills the width", async ({ page }) => {
+  test("at 360 pixels the five Figure tiles sit two to a row and the drawer fills the width", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await twoWeeksIn(page);
-    await openTab(page, "Interest Signals");
     const columns = await page
       .locator(".cd-tiles")
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
     expect(columns).toBe(2);
+    await expect(page.locator(".cd-tile")).toHaveCount(5);
+    await openTab(page, "Interest Signals");
     // Both series show at once: nothing chooses between them.
     await expect(page.getByRole("group", { name: "Chart series" })).toHaveCount(0);
     for (const series of ["0", "1"]) {
@@ -1173,13 +1185,47 @@ test.describe("ComDash", () => {
     await expectAccessible(page);
   });
 
+  test("at 1280 pixels the five Figure tiles share one row", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await twoWeeksIn(page);
+    const tops = await page
+      .locator(".cd-tile")
+      .evaluateAll((tiles) => tiles.map((tile) => tile.getBoundingClientRect().top));
+    expect(tops).toHaveLength(5);
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test("on a phone, the Day 1 Overview's Open Matches and Start your agent links are 44 pixels tall", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await claimNewCompany(page);
+    const start = page.getByRole("link", { name: "Start your agent" });
+    await expect(start).toHaveCount(2);
+    for (const link of [
+      page.getByRole("link", { name: "Open Matches" }),
+      start.first(),
+      start.last(),
+    ])
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  });
+
   test("on a phone, Next action comes first and the table becomes cards", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await twoWeeksIn(page);
     // One column, in the order the panels are titled: Next action first.
-    const titles = ["Next action", "Interest Signals", "AI Lead Agent", "Connections", "Profile"];
-    await expect(panelTitles(page)).toHaveText(titles);
-    const boxes = await Promise.all(titles.map((title) => panel(page, title).boundingBox()));
+    const titles = [
+      "Next action",
+      "Recommended companies",
+      "Interest Signals",
+      "AI Lead Agent",
+      "Connections",
+      "Profile",
+    ];
+    await expect(panelTitles(page)).toHaveText([...titles, ...FIGURE_REPORTS]);
+    const boxes = await Promise.all(
+      titles.map((title) => panel(page, new RegExp(`^${title}$`)).boundingBox()),
+    );
     const tops = boxes.map((box) => box?.y ?? 0);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(new Set(boxes.map((box) => box?.x)).size).toBe(1);
@@ -2631,7 +2677,9 @@ test.describe("the account menu, on a phone", () => {
     await noSidewaysScroll(page);
   });
 
-  test("a full page load brings back the four people and their roles", async ({ page }) => {
+  test("a full page load starts a newly claimed company again: Ana as primary admin, no backup yet", async ({
+    page,
+  }) => {
     await openPeople(page);
     await personRow(page, "Marco Dizon")
       .getByRole("button", { name: "Make primary admin" })
@@ -2639,8 +2687,9 @@ test.describe("the account menu, on a phone", () => {
     await page.getByRole("button", { name: "Remove Liza Manalo" }).click();
     await page.reload();
     await expect(heading(page, PEOPLE_HEADING)).toBeVisible();
-    await expect(page.locator("main li")).toHaveCount(4);
+    await expect(page.locator("main li")).toHaveCount(3);
     await expect(personRow(page, "Ana Reyes")).toContainText("Owner · Primary admin");
+    await expect(personRow(page, "Marco Dizon")).toHaveCount(0);
   });
 });
 

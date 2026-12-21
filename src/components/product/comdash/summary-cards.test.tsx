@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InterestSignalsCard, SummaryCards } from "@/components/product/comdash/summary-cards";
 import { comDashTabs } from "@/components/product/comdash/tabs";
-import { act, getState, openStop } from "@/services/comlinked";
+import { act, comDashFigures, getState, openStop } from "@/services/comlinked";
 
 describe("the Overview's Interest Signals card", () => {
   beforeEach(() => {
@@ -38,6 +38,13 @@ describe("the Overview's Interest Signals card", () => {
         new RegExp(`search appearances and recommendations over ${days} days since you claimed`),
       ),
     ).toBeInTheDocument();
+  });
+
+  it("shows search appearances by the Figure's label, and no Messages figure", () => {
+    render(<InterestSignalsCard />);
+    const search = comDashFigures().find((f) => f.key === "search");
+    expect(screen.getByText(search?.label ?? "the search Figure")).toBeInTheDocument();
+    expect(screen.queryByText("Messages")).not.toBeInTheDocument();
   });
 
   it("links each Hot company to its timeline drawer", () => {

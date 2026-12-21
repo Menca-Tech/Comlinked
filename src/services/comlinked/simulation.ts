@@ -1,5 +1,7 @@
 // The ComLinked product simulation: state, engine and actions, ported from the
 // HTML mockup (docs/mockup/source/app.js). Browser-held by design; see docs/adr/0010.
+import { z } from "zod";
+
 import { CHAMBER } from "@/services/comlinked/chamber";
 import {
   ABOUT_DEFAULT,
@@ -12,6 +14,7 @@ import {
   EDGES,
   FULL_BOOST_AT,
   INDUSTRY,
+  KALAYAAN_BACKUP,
   KALAYAAN_LOGO,
   KALAYAAN_PEOPLE,
   KALAYAAN_WEBSITE,
@@ -46,6 +49,7 @@ import type {
   AiField,
   Ask,
   ClaimMessageContent,
+  ComDashFigure,
   Company,
   ConnectionItem,
   ConnectionItemKind,
@@ -53,6 +57,7 @@ import type {
   ContactRequest,
   CountRow,
   DashAlert,
+  FigureRow,
   Funnel,
   InterestedCompany,
   InterestLevel,
@@ -99,7 +104,6 @@ import type {
   Thread,
   TimelineEntry,
   ToastAction,
-  TopNumber,
   VisibilityDay,
   WeeklyAlert,
   Win,
@@ -271,13 +275,16 @@ function toast(msg: string, kicker?: string, action?: ToastAction) {
   if (!preparingStop) handlers.toast(msg, kicker, action);
 }
 
+/** The ways to sign in at the end of a Claim. The claim link came to the verified work email, so
+ * either one finishes the Claim with no further step. */
+export const CLAIM_SIGN_IN = ["Continue with Google", "Email me a sign-in link"] as const;
+
 /** The day Kalayaan Foods claims in its story, which the Demo starts on. */
 const STORY_CLAIM_DAY = 1;
 function fresh(): SimState {
   return {
     claimed: false,
     claimStep: 0,
-    claimSub: null,
     claimMessageShown: false,
     me: {
       name: "Kalayaan Foods Inc.",
@@ -355,6 +362,7 @@ function fresh(): SimState {
     notes: [],
     log: [],
     agent: null,
+    agentHistory: [],
     handoffs: {},
     team: {
       tab: "pilot",
@@ -397,6 +405,7 @@ function fresh(): SimState {
     exploring: false,
     sideStepShown: false,
     contactRequests: [],
+    backupPromptDismissed: false,
     agentLeft: {
       free: PLAN_VIEWS.free.agent?.left ?? 0,
       growth: PLAN_VIEWS.growth.agent?.left ?? 0,
@@ -529,6 +538,18 @@ export function primaryAdmin(): Person {
 /** The backup admin, or null once the primary admin has removed them. */
 export function backupAdmin(): Person | null {
   return personWith("backup") ?? null;
+}
+/** Who a Company names as its backup admin: a name, a job title and a work email. */
+export const backupAdminSchema = z.object({
+  name: z.string().trim().min(1, "Enter their name"),
+  title: z.string().trim().min(1, "Enter their job title"),
+  email: z.string().trim().email("Enter a valid work email"),
+});
+export type BackupAdminInput = z.infer<typeof backupAdminSchema>;
+/** Whether ComDash asks the Company to name a backup admin: from its second visit, the morning
+ * after the claim or later, while it has none, until it is dismissed. Never during the claim. */
+export function backupPromptShown() {
+  return S.claimed && S.day > S.joined && !backupAdmin() && !S.backupPromptDismissed;
 }
 /** The person the Demo is signed in as: Ana Reyes, whichever admin she is. */
 export function signedIn(): Person {
@@ -1184,6 +1205,7 @@ export function seedTwoWeeks() {
   m.projects = ["Private-label chips for a Quezon City grocer"];
   m.logo = KALAYAAN_LOGO;
   m.lastUpdate = 8;
+  m.people.splice(1, 0, { ...KALAYAAN_BACKUP });
   S.lists[13] = ["bayan", "sari", "hapag", "kainan", "malaya"];
   S.conn = { nordhavn: "connected", maple: "connected", pack: "connected", tala: "connected" };
   // The morning after Day 1's Connections, Nordhavn asked Ana for her details and Maple Bay Grocers
@@ -1219,9 +1241,11 @@ export function seedTwoWeeks() {
   sig("tindahan", "search", 12, "polvoron");
   sig("malaya", "intro", 12);
   sig("pack", "messaged", 11);
+  sig("pack", "recommended", 11);
   sig("hapag", "viewed", 11);
   sig("palengke", "search", 10, "frozen lumpia");
   sig("maple", "saved", 9);
+  sig("maple", "recommended", 9);
   sig("nordhavn", "messaged", 9);
   sig("maple", "viewed", 8);
   sig("kainan", "search", 7, "frozen lumpia");
@@ -1335,6 +1359,7 @@ export function seedTwoWeeks() {
     day: FIRST_DEAL_DAY,
   };
   S.wall = [firstShipment];
+  S.agentHistory = [agentRunTwoWeeksIn()];
   S.lastWin = firstShipment;
   const earlierAsk = makeAsk("Looking for a packaging supplier in QC");
   earlierAsk.resp = 2;
@@ -1392,6 +1417,19 @@ export function seedTwoWeeks() {
   notify("digest", null, cap(digestLine()));
   const a = attention();
   engineLog("Overnight attention: " + a.total, attentionReason(a) + ".");
+}
+/** The day, two weeks in, Kalayaan Foods' agent ran for a supplier and booked a meeting. */
+const AGENT_RUN_DAY = 11;
+/** The agent run Kalayaan Foods finished two weeks in, as the agent screen would leave it: both
+ * gates approved and a meeting booked with its top candidate. */
+function agentRunTwoWeeksIn(): AgentRun {
+  const run = agentRunFor("supplier", AGENT_TYPES.supplier?.need ?? "");
+  return {
+    ...run,
+    day: AGENT_RUN_DAY,
+    decisions: { a: "approve", b: "approve" },
+    booked: run.chosen !== null,
+  };
 }
 export function ensureThread(cid: string) {
   let t = threadFor(cid);
@@ -2003,6 +2041,7 @@ export function agentRunFor(type: string, need: string): AgentRun {
     c.cat7 = i === 1 ? 6 : 4;
   });
   return {
+    day: S.day,
     type: type,
     need: need,
     cands: scored,
@@ -2248,6 +2287,8 @@ export function agentBlocked(A: AgentRun, steps: AgentStep[]) {
   const last = steps[A.shown - 1];
   return !!(last && last.who === "gate" && !A.decisions[last.gate!]);
 }
+/** When the meetings the AI Lead Agent books are set for. */
+const AGENT_MEETING_TIME = "Wednesday at 2:00 p.m., Manila time";
 export function agentBook(A: AgentRun) {
   if (A.booked) return;
   A.booked = true;
@@ -2258,7 +2299,7 @@ export function agentBook(A: AgentRun) {
   S.handoffs[c.id] = A;
   t.msgs.push({
     from: "sys",
-    text: "The AI Lead Agent booked a meeting for Wednesday at 2:00 p.m., Manila time.",
+    text: "The AI Lead Agent booked a meeting for " + AGENT_MEETING_TIME + ".",
     day: S.day,
   });
   notify("meeting", c.id, "The AI Lead Agent booked a meeting with " + c.name);
@@ -2620,9 +2661,11 @@ const ACT = {
     guideOpen = false;
     nextMorning(Number(a));
   },
-  /** The claim message's button: puts the message away and opens the first claim screen. */
+  /** The claim message's button: puts the message away and opens the profile check, since the
+   * claim link already came to the member's work email. */
   claimOpen: function () {
     S.claimMessageShown = false;
+    S.claimStep = 1;
     emit();
     handlers.top();
   },
@@ -2637,18 +2680,13 @@ const ACT = {
       return;
     }
     S.claimStep = 2;
-    S.claimSub = null;
     emit();
     handlers.top();
   },
-  claimSub: function (a: string) {
-    S.claimSub = a;
-    emit();
-    handlers.top();
-  },
+  /** Either sign-in option finishes the Claim and opens ComDash's Overview. */
   claimFinish: function () {
     finishClaim();
-    go("matches");
+    go("dash");
   },
   pickLead: function (a: string) {
     S.sel = a;
@@ -2782,6 +2820,7 @@ const ACT = {
       return;
     }
     S.agent = agentRunFor(S.forms.agentType, need);
+    S.agentHistory.push(S.agent);
     if (!S.agent!.chosen) S.agent!.shown = agentSteps(S.agent).length;
     S.team.agentRuns += S.agent!.top.length ? 1 : 0;
     engineLog(
@@ -3160,6 +3199,32 @@ const ACT = {
     me.showTitle = !me.showTitle;
     emit();
   },
+  /** Names a backup admin from ComDash's prompt. Nothing is sent to them. */
+  addBackupAdmin: function (input: BackupAdminInput) {
+    const parsed = backupAdminSchema.safeParse(input);
+    if (!parsed.success || backupAdmin()) return;
+    const p = parsed.data;
+    S.me.people.splice(1, 0, {
+      id: "backup-" + p.email.toLowerCase(),
+      name: p.name,
+      title: p.title,
+      role: "backup",
+      alias: false,
+      showTitle: true,
+      email: p.email,
+      phone: "",
+    });
+    toast(p.name + " is your backup admin. Nothing was sent.", undefined, {
+      label: "See your people",
+      act: "nav",
+      arg: "people",
+    });
+    emit();
+  },
+  dismissBackupPrompt: function () {
+    S.backupPromptDismissed = true;
+    emit();
+  },
   /** Takes a person's access away. Every Connection stays with the company. */
   removePerson: function (id: string) {
     const target = person(id);
@@ -3524,14 +3589,15 @@ function isLaterItem(item: string): item is LaterItem {
   return Object.hasOwn(S.laterItems, item);
 }
 
-/** Every action a screen can trigger. Each one notifies subscribers when it finishes. */
+/** Every action a screen can trigger. Each one notifies subscribers when it finishes, and passes
+ * on its one argument, a string or a form's values, as it was given. */
 type ActionMap = typeof ACT;
 export const act = Object.fromEntries(
   Object.entries(ACT).map(function ([key, fn]) {
     return [
       key,
-      function (arg: string) {
-        (fn as (a: string) => void)(arg);
+      function (arg: unknown) {
+        (fn as (a: unknown) => void)(arg);
         emit();
       },
     ];
@@ -4320,7 +4386,7 @@ function hasPreviousPeriod() {
 /** A change of at least this many shows as a percentage; smaller ones as a count. */
 const PERCENT_FROM = 5;
 
-function compare(now: number, before: number): Pick<TopNumber, "change" | "trend"> {
+function compare(now: number, before: number): Pick<ComDashFigure, "change" | "trend"> {
   if (!hasPreviousPeriod()) return { change: null, trend: null };
   if (now === before) return { change: "Same as before", trend: "same" };
   const diff = Math.abs(now - before);
@@ -4330,35 +4396,221 @@ function compare(now: number, before: number): Pick<TopNumber, "change" | "trend
   return { change: Math.round((diff / before) * 100) + "%", trend: trend };
 }
 
-/** The six tiles, in the prototype's order. Adding a tile means one entry here. */
-const TILES: { key: SignalKind; label: string }[] = [
-  { key: "search", label: "Search appearances" },
-  { key: "recommended", label: "Recommendations" },
-  { key: "messaged", label: "Messages" },
-  { key: "intro", label: "Introductions" },
-  { key: "viewed", label: "Profile views" },
-  { key: "saved", label: "Profile saves" },
-];
-/** The highlighted tile, in the spot the prototype gives its top shortlist placements. */
-const STAR_TILE: SignalKind = "messaged";
+/** The five ComDash Figures, in order, with their report's heading and empty line. Adding a
+ * Figure means one entry here and one in FIGURE_ROWS. */
+const FIGURES = [
+  {
+    key: "views",
+    label: "Profile views",
+    report: "Who viewed your profile",
+    empty: "No profile views yet",
+    agent: false,
+  },
+  {
+    key: "search",
+    label: "Times you showed up in search",
+    report: "Who found you in search",
+    empty: "No search appearances yet",
+    agent: false,
+  },
+  {
+    key: "recommended",
+    label: "Times you were recommended as a match",
+    report: "Who you were recommended to",
+    empty: "No recommendations yet",
+    agent: false,
+  },
+  {
+    key: "agent-matches",
+    label: "Matches your agent found",
+    report: "Matches your agent found",
+    empty: "Your agent hasn’t found any matches yet",
+    agent: true,
+  },
+  {
+    key: "agent-appointments",
+    label: "Appointments your agent booked",
+    report: "Appointments your agent booked",
+    empty: "Your agent hasn’t booked any appointments yet",
+    agent: true,
+  },
+] as const;
+/** A ComDash Figure's key, from the list above. */
+export type FigureKey = (typeof FIGURES)[number]["key"];
 
-/** The six tiles for the last 7 days, each compared with the 7 days before once there are. */
-export function topNumbers(): TopNumber[] {
-  const count = function (kind: SignalKind, from: number) {
-    return S.signals.filter(function (s) {
-      return s.type === kind && s.day > from && s.day <= from + PERIOD_DAYS;
-    }).length;
+/** The id of a Figure's report on the Overview. */
+function figureAnchor(key: FigureKey) {
+  return "figure-" + key;
+}
+
+/** Lower-case words, without punctuation. */
+function wordsOf(text: string) {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/** Whether a search for these words shows Kalayaan Foods, and what of it they match: its name,
+ * one of its tags, or its description; null when they match none. A search that shares a word
+ * with a tag counts though the name doesn't match. */
+export function searchAppearance(words: string): string | null {
+  const q = words.trim().toLowerCase();
+  if (!q) return null;
+  const m = S.me;
+  if (m.name.toLowerCase().includes(q)) return "your name";
+  const asked = wordsOf(q);
+  const tag = m.offer.concat(m.seek).find(function (t) {
+    return wordsOf(t).some(function (w) {
+      return asked.includes(w);
+    });
+  });
+  if (tag) return "your tag " + tag;
+  if ((m.ind + " " + m.about).toLowerCase().includes(q)) return "your description";
+  return null;
+}
+
+/** Signals of one kind on days after `from`, up to and including `to`, newest first. */
+function signalsOf(kind: SignalKind, from: number, to: number) {
+  return S.signals
+    .filter(function (s) {
+      return s.type === kind && s.day > from && s.day <= to;
+    })
+    .sort(function (a, b) {
+      return b.day - a.day;
+    });
+}
+
+/** The agent's runs started on days after `from`, up to and including `to`. */
+function agentRunsBetween(from: number, to: number) {
+  return S.agentHistory.filter(function (run) {
+    return run.day > from && run.day <= to;
+  });
+}
+
+/** How far a run has played: whether the agents have started talking, and whether the final
+ * Match Score has been given. */
+function agentProgress(run: AgentRun) {
+  // A booked run went through every step, even when it was set up already booked.
+  if (run.booked) return { talked: true, scored: true };
+  const seen = agentSteps(run).slice(0, run.shown);
+  return {
+    talked: seen.some(function (s) {
+      return s.who === "mine";
+    }),
+    scored: seen.some(function (s) {
+      return !!s.final;
+    }),
   };
+}
+
+/** A candidate's seven-category Match Score out of 100, as the agent's report totals it: the chosen
+ * company's final score once the run has given it, and otherwise the desk score plus any
+ * qualification the candidate had, as the agent screen shows it. */
+function matchScoreOf(run: AgentRun, c: AgentCandidate) {
+  if (run.chosen?.id === c.id && agentProgress(run).scored) return agentFinal(run).total;
+  return c.desk + (c.cat7 ?? 0);
+}
+
+/** Where the chosen company's engagement stands: booked, declined, moved to Nurture, dropped,
+ * waiting on Gate B, or still running. */
+function chosenEnded(run: AgentRun) {
+  if (run.booked) return "Appointment booked";
+  const progress = agentProgress(run);
+  if (!progress.talked) return "Its agent hasn’t replied yet";
+  if (!progress.scored) return "Its agent is still talking with yours";
+  const band = bandOf(agentFinal(run).total);
+  if (band === "Nurture") return "Moved to Nurture: the agent re-checks in 30 days";
+  if (band === "Drop") return "Dropped: no contact for 90 days";
+  if (run.decisions.b === "decline") return "You declined the meeting";
+  return "Waiting on you to confirm the meeting";
+}
+
+/** Where one of a run's candidates ended. */
+function candidateEnded(run: AgentRun, c: AgentCandidate) {
+  if (run.chosen?.id === c.id) return chosenEnded(run);
+  if (run.top.includes(c))
+    return agentProgress(run).talked
+      ? "Its agent talked with yours"
+      : "Engaged: its agent hasn’t replied yet";
+  if (c.status === "unclaimed") return "Not engaged: hasn’t claimed its profile";
+  if (c.status === "optout") return "Not engaged: its agent is switched off";
+  return "Not engaged: scored below the three engaged";
+}
+
+/** Each Figure's report lines between two days, from which its value is counted. */
+const FIGURE_ROWS: Record<FigureKey, (from: number, to: number) => FigureRow[]> = {
+  views: function (from, to) {
+    return signalsOf("viewed", from, to).map(function (s, i) {
+      return { id: "views-" + i, company: co(s.co), when: dayName(s.day), detail: null };
+    });
+  },
+  search: function (from, to) {
+    return signalsOf("search", from, to).map(function (s, i) {
+      const matched = searchAppearance(s.detail);
+      return {
+        id: "search-" + i,
+        company: co(s.co),
+        when: dayName(s.day),
+        detail: "Searched “" + s.detail + "”" + (matched ? ", which matches " + matched : ""),
+      };
+    });
+  },
+  recommended: function (from, to) {
+    return signalsOf("recommended", from, to).map(function (s, i) {
+      const c = co(s.co);
+      return { id: "recommended-" + i, company: c, when: dayName(s.day), detail: matchReason(c) };
+    });
+  },
+  "agent-matches": function (from, to) {
+    return agentRunsBetween(from, to).flatMap(function (run, r) {
+      return run.cands.map(function (c) {
+        return {
+          id: "agent-matches-" + r + "-" + c.id,
+          company: co(c.id),
+          when: "Match Score " + matchScoreOf(run, c) + "/100",
+          detail: candidateEnded(run, c),
+        };
+      });
+    });
+  },
+  "agent-appointments": function (from, to) {
+    return agentRunsBetween(from, to).flatMap(function (run, r) {
+      return run.booked && run.chosen
+        ? [
+            {
+              id: "agent-appointments-" + r,
+              company: co(run.chosen.id),
+              when: AGENT_MEETING_TIME,
+              detail: "Attending: " + meetingAttendees(),
+            },
+          ]
+        : [];
+    });
+  },
+};
+
+/** A Figure's report: what it counts over the last 7 days, newest first. */
+export function figureRows(key: FigureKey): FigureRow[] {
+  return FIGURE_ROWS[key](S.day - PERIOD_DAYS, S.day);
+}
+
+/** The five ComDash Figures for the last 7 days, each compared with the 7 days before once there
+ * are. The agent's two read its runs. */
+export function comDashFigures(): ComDashFigure[] {
   const now = S.day - PERIOD_DAYS,
     before = now - PERIOD_DAYS;
-  return TILES.map(function (tile) {
-    const value = count(tile.key, now);
+  return FIGURES.map(function (f) {
+    const value = FIGURE_ROWS[f.key](now, S.day).length;
     return {
-      key: tile.key,
-      label: tile.label,
+      key: f.key,
+      label: f.label,
       value: value,
-      star: tile.key === STAR_TILE,
-      ...compare(value, count(tile.key, before)),
+      ...compare(value, FIGURE_ROWS[f.key](before, now).length),
+      anchor: figureAnchor(f.key),
+      report: f.report,
+      empty: f.empty,
+      startAgent: f.agent && value === 0,
     };
   });
 }

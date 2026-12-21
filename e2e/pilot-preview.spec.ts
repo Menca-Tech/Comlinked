@@ -1,7 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { paths } from "../src/paths";
+import { CLAIM_SIGN_IN, comDashFigures, type FigureKey } from "../src/services/comlinked";
 import {
+  comDashFigure,
   expectStill,
   focusPanel,
   expectVisibleFocus,
@@ -90,6 +93,12 @@ const guideButton = (page: Page) => page.getByRole("button", { name: "Demo guide
 const guideDialog = (page: Page) => page.getByRole("dialog");
 const announcer = (page: Page) => page.locator(".cl-product > [aria-live='polite']");
 const FIRST_CLAIM_SCREEN = "Your company is already here";
+/** The five ComDash Figures, in order, and the headings of the reports they lead to, read from
+ * the Service Seam, where their wording is pinned once. */
+const FIGURES = comDashFigures().map((f) => f.label);
+const FIGURE_REPORTS = comDashFigures().map((f) => f.report);
+/** The screen the message's button opens: the claim link came to the work email. */
+const PROFILE_CHECK = "Check your company profile";
 const EXAMPLE_WORDING = "Example wording. ECCP approves the real message.";
 const IMPORT_RESULT = "1,000 profiles built. 1,000 claim links ready for ECCP to send.";
 /** The line under the member list's heading, saying it names only the examples. */
@@ -152,12 +161,38 @@ const sideStep = (page: Page) =>
 const backToView = (page: Page) =>
   storyBar(page).getByRole("button", { name: "Back to ECCP’s view" });
 
-/** Claims Kalayaan Foods' profile from the first claim screen, ending on its Matches. */
-async function claimFromFirstScreen(page: Page) {
-  await page.getByRole("button", { name: "Claim your profile" }).click();
+/** Claims Kalayaan Foods' profile from the profile check the message opens, signing in with
+ * `option`, and ends on ComDash's Overview. */
+async function claimFromProfileCheck(page: Page, option = "Continue with Google") {
+  await expect(mainHeading(page)).toHaveText(PROFILE_CHECK);
   await page.locator("#claim-auth").check();
   await page.getByRole("button", { name: "Confirm and claim" }).click();
-  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await expectClaimSignInOnly(page);
+  await page.getByRole("button", { name: option }).click();
+  await expect(page).toHaveURL(endsWithPath(paths.product.dash));
+}
+
+/** The claim's Sign in screen offers only Google and an emailed link: no Facebook, no phone or
+ * other field to fill, and no one-time code. */
+async function expectClaimSignInOnly(page: Page) {
+  await expect(mainHeading(page)).toHaveText("Sign in");
+  for (const option of CLAIM_SIGN_IN) {
+    await expect(page.getByRole("button", { name: option, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /facebook/i })).toHaveCount(0);
+  await expect(page.getByText(/facebook|mobile|one-time code/i)).toHaveCount(0);
+}
+
+/** A URL check that the page is on exactly `path`. */
+function endsWithPath(path: string) {
+  return new RegExp(path.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "$");
+}
+
+/** Claims from the profile check, then opens the day-one Matches, one click from ComDash. */
+async function claimToMatches(page: Page) {
+  await claimFromProfileCheck(page);
+  await page.getByRole("link", { name: "Open Matches" }).click();
   await expect(page).toHaveURL(/\/app\/matches$/);
 }
 
@@ -403,9 +438,11 @@ test.describe("the Pilot Preview", () => {
     expect(await tabLabels(page)).toEqual(FOUR_TABS);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
     await expect(viewAs(page)).toHaveCount(0);
   });
@@ -532,10 +569,12 @@ test.describe("the Pilot Preview", () => {
     await expect(viewAs(page)).toHaveCount(0);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "AI Lead Agent",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
   });
 });
@@ -932,15 +971,15 @@ test.describe("Stop 2, the message from ECCP", () => {
     await expect(banner(page)).toContainText("Example data");
   });
 
-  test("its button opens the first claim screen, and the Claim ends on three Matches with Nordhavn", async ({
+  test("its button opens the profile check, and Matches one click from ComDash has three with Nordhavn", async ({
     page,
   }) => {
     await openStop(page, stop(2));
     await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
-    await expect(mainHeading(page)).toHaveText(FIRST_CLAIM_SCREEN);
+    await expect(mainHeading(page)).toHaveText(PROFILE_CHECK);
     await expect(claimMessage(page)).toHaveCount(0);
     await expect(storyBar(page)).toContainText("2 of 6");
-    await claimFromFirstScreen(page);
+    await claimToMatches(page);
     await expect(page.locator(".a-leads [data-lead]")).toHaveCount(3);
     await expect(page.locator('[data-lead="nordhavn"]')).toContainText(
       "Nordhavn Freight Forwarders",
@@ -953,8 +992,7 @@ test.describe("Stop 2, the message from ECCP", () => {
   }) => {
     await openStop(page, stop(2));
     await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
-    await claimFromFirstScreen(page);
-    await page.getByRole("button", { name: "Go to my ComDash" }).click();
+    await claimFromProfileCheck(page);
     await tabRow(page).getByRole("link", { name: "Profile", exact: true }).click();
     await page.getByRole("switch", { name: "AI Assistant" }).click();
     await section(page, "Leads").click();
@@ -983,7 +1021,7 @@ test.describe("Stop 2, the message from ECCP", () => {
     const outline = await button.evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline).not.toBe("none");
     await page.keyboard.press("Enter");
-    await expect(mainHeading(page)).toHaveText(FIRST_CLAIM_SCREEN);
+    await expect(mainHeading(page)).toHaveText(PROFILE_CHECK);
   });
 });
 
@@ -1132,9 +1170,11 @@ test.describe("exploring after Stop 6", () => {
     await expect(viewAs(page)).toHaveCount(0);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
     await expect(guideButton(page)).toHaveCount(0);
     await section(page, "Leads").click();
@@ -1968,24 +2008,25 @@ test.describe("Stop 4, ComDash Overview", () => {
     }
   });
 
-  test("Interest Signals holds its three figures, a bar or a tick for each of the 14 days, and the Hot Companies with their marks", async ({
+  test("Interest Signals holds its two figures, a bar or a tick for each of the 14 days, and the Hot Companies with their marks", async ({
     page,
   }) => {
     await openStop(page, stop(4));
     const signals = panelTitled(page, "Interest Signals");
-    for (const figure of ["Interested companies13", "Messages3", "Search appearances3"]) {
-      await expect(signals).toContainText(figure);
+    await expect(signals).not.toContainText("Messages");
+    for (const text of ["Interested companies13", `${comDashFigure("search").label}3`]) {
+      await expect(signals).toContainText(text);
     }
     // One mark for each day: a bar where something happened, and a short tick where nothing did.
     const heights = await signals
       .locator("figure li > *")
       .evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect().height));
     expect(heights).toHaveLength(14);
-    expect(heights.filter((h) => h > 4)).toHaveLength(5);
+    expect(heights.filter((h) => h > 4)).toHaveLength(7);
     expect(heights.filter((h) => h <= 4).every((h) => h > 0)).toBe(true);
     await expect(signals.locator("figure").getByText(/^Day \d+$/)).toHaveText(["Day 1", "Day 14"]);
     await expect(signals.locator("figcaption")).toHaveText(
-      "7 search appearances and recommendations over 14 days since you claimed your profile, with at most 2 in a day.",
+      "9 search appearances and recommendations over 14 days since you claimed your profile, with at most 2 in a day.",
     );
     // The chart's labels are text at their own size, whatever the width.
     const label = signals.locator("figure").getByText("Day 14", { exact: true });
@@ -2021,10 +2062,12 @@ test.describe("Stop 4, ComDash Overview", () => {
     await flipSwitch(page, "After-MVP previews", true);
     await expect(panelTitles(page)).toHaveText([
       "Next action",
+      "Recommended companies",
       "Interest Signals",
       "AI Lead Agent",
       "Connections",
       "Profile",
+      ...FIGURE_REPORTS,
     ]);
     const signals = await panelTitled(page, "Interest Signals").boundingBox();
     const stack = ["AI Lead Agent", "Connections", "Profile"];
@@ -2051,11 +2094,18 @@ test.describe("Stop 4, ComDash Overview", () => {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openStop(page, stop(4));
-    const titles = ["Next action", "Interest Signals", "Connections", "Profile"];
+    const titles = [
+      "Next action",
+      "Recommended companies",
+      "Interest Signals",
+      "Connections",
+      "Profile",
+      ...FIGURE_REPORTS,
+    ];
     await expect(panelTitles(page)).toHaveText(titles);
     const boxes = await Promise.all(titles.map((title) => panelTitled(page, title).boundingBox()));
-    expect(boxes.map((box) => box?.x)).toEqual([16, 16, 16, 16]);
-    expect(boxes.map((box) => box?.width)).toEqual([358, 358, 358, 358]);
+    expect(boxes.map((box) => box?.x)).toEqual(titles.map(() => 16));
+    expect(boxes.map((box) => box?.width)).toEqual(titles.map(() => 358));
     const tops = boxes.map((box) => box?.y ?? 0);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
   });
@@ -2074,6 +2124,14 @@ test.describe("the four reference screens from the keyboard and with reduced mot
     for (const tab of FOUR_TABS) {
       await page.keyboard.press("Tab");
       await expect(tabRow(page).getByRole("link", { name: tab, exact: true })).toBeFocused();
+      await expectVisibleFocus(page);
+    }
+    // Then the five ComDash Figures, each a link to its report.
+    for (const label of FIGURES) {
+      await page.keyboard.press("Tab");
+      await expect(
+        page.getByRole("list").getByRole("link", { name: new RegExp(`^${label}`) }),
+      ).toBeFocused();
       await expectVisibleFocus(page);
     }
     await page.keyboard.press("Tab");
@@ -2171,15 +2229,13 @@ const arriving = (page: Page) =>
 async function claimAtStopTwo(page: Page) {
   await openStop(page, stop(2));
   await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
-  await expect(mainHeading(page)).toHaveText(FIRST_CLAIM_SCREEN);
   await watchArrivals(page);
-  await claimFromFirstScreen(page);
+  await claimToMatches(page);
   await expect(mainHeading(page)).toHaveText(MATCHES_HEADING);
 }
 
 test.describe("Stop 2, the claim in two panels and the day-one Matches", () => {
   const CLAIM_STEPS = [
-    { heading: FIRST_CLAIM_SCREEN, action: "Claim your profile" },
     { heading: "Check your company profile", action: "Confirm and claim" },
     { heading: "Sign in", action: "Email me a sign-in link" },
   ];
@@ -2347,6 +2403,8 @@ test.describe("Stop 2, the claim in two panels and the day-one Matches", () => {
       await tabTo(page, action(page).getByRole("button", { name: step.action, exact: true }));
     });
     await action(page).getByRole("button", { name: "Continue with Google" }).click();
+    await tabTo(page, page.getByRole("link", { name: "Open Matches" }));
+    await page.keyboard.press("Enter");
     await expect(mainHeading(page)).toHaveText(MATCHES_HEADING);
     await tabTo(page, focusPanel(page).getByRole("button", { name: "Connect", exact: true }));
     await page.keyboard.press("Enter");
@@ -2487,7 +2545,7 @@ test.describe("the Run of Show", () => {
 
     await expectStop(page, stop(2));
     await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
-    await claimFromFirstScreen(page);
+    await claimToMatches(page);
     await page.getByRole("button", { name: /^Nordhavn Freight Forwarders/ }).click();
     await page.getByRole("button", { name: "Message", exact: true }).click();
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -2598,5 +2656,146 @@ test.describe("the account menu in the Pilot Preview", () => {
     ).toBeVisible();
     await expect(page.getByText("Nordhavn Freight Forwarders", { exact: true })).toBeVisible();
     await expect(page.getByText("Example data")).toBeVisible();
+  });
+});
+
+test.describe("the walk: Stop 2's claim in three clicks to a filled-in ComDash, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const tile = (page: Page, key: FigureKey) =>
+    page.getByRole("list").getByRole("link", { name: new RegExp(`^${comDashFigure(key).label}`) });
+
+  for (const option of ["Continue with Google", "Email me a sign-in link"]) {
+    test(`the message, Claim your profile, Confirm and claim, then ${option}, lands on ComDash`, async ({
+      page,
+    }) => {
+      await openStop(page, stop(2));
+      await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
+      await claimFromProfileCheck(page, option);
+      for (const word of ["Facebook", "mobile", "one-time code", "Open the sign-in link"]) {
+        await expect(page.getByText(word)).toHaveCount(0);
+      }
+      await expect(tabRow(page).getByRole("link", { name: "Overview" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(storyBar(page)).toContainText("2 of 6");
+    });
+  }
+
+  test("Day 1 ComDash shows the profile, the three Day-one Matches and the five Figures", async ({
+    page,
+  }) => {
+    await openStop(page, stop(2));
+    await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
+    await claimFromProfileCheck(page);
+    await expect(page.locator(".cd-tile .cd-k")).toHaveText(FIGURES);
+    await expect(page.locator(".cd-tile .cd-v")).toHaveText(["1", "1", "1", "0", "0"]);
+    await expect(page.getByRole("link", { name: "Start your agent" })).toHaveCount(2);
+    const recommended = page.getByRole("heading", { name: "Recommended companies" }).locator("..");
+    for (const name of [
+      "Maple Bay Grocers",
+      "Nordhavn Freight Forwarders",
+      "Pacific Pack Solutions",
+    ]) {
+      await expect(recommended.locator("..")).toContainText(name);
+    }
+    await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Name a backup admin" })).toHaveCount(0);
+    await noSidewaysScroll(page);
+  });
+
+  test("clicking a Figure brings its report into view and moves focus to its heading", async ({
+    page,
+  }) => {
+    await openStop(page, stop(2));
+    await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
+    await claimFromProfileCheck(page);
+    const search = comDashFigure("search");
+    const agentMatches = comDashFigure("agent-matches");
+    await tile(page, "search").click();
+    const heading = page.getByRole("heading", { name: search.report });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(page.locator(`#${search.anchor}`)).toContainText("Maple Bay Grocers");
+    await expect(page.locator(`#${search.anchor}`)).toContainText(
+      "matches your tag Filipino snacks",
+    );
+    await expect(page.locator(`#${agentMatches.anchor}`)).toContainText(agentMatches.empty);
+  });
+
+  test("pressing a Figure with Enter scrolls to its report and moves focus the same way", async ({
+    page,
+  }) => {
+    await openStop(page, stop(4));
+    await tile(page, "views").focus();
+    await page.keyboard.press("Enter");
+    const heading = page.getByRole("heading", { name: comDashFigure("views").report });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+  });
+
+  for (const width of [360, 390]) {
+    test(`at ${width} pixels the five tiles fit with no sideways scroll`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openStop(page, stop(4));
+      await expect(page.locator(".cd-tile")).toHaveCount(5);
+      for (const tileBox of await page.locator(".cd-tile").all()) {
+        const box = await tileBox.boundingBox();
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      }
+      await noSidewaysScroll(page);
+    });
+  }
+
+  test("Stop 4 shows all five Figures above zero", async ({ page }) => {
+    await openStop(page, stop(4));
+    const values = await page.locator(".cd-tile .cd-v").allTextContents();
+    expect(values).toHaveLength(5);
+    expect(values.every((v) => Number(v) > 0)).toBe(true);
+  });
+});
+
+test.describe("the backup admin prompt, on the Day 2 morning", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  async function dayTwoComDash(page: Page) {
+    await openStop(page, stop(3));
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: "ComDash", exact: true })
+      .press("Enter"); // The dev server's badge covers the phone's first tab.
+    await expect(page.getByRole("heading", { name: "Name a backup admin" })).toBeVisible();
+  }
+  const prompt = (page: Page) =>
+    page.getByRole("heading", { name: "Name a backup admin" }).locator("xpath=ancestor::section");
+
+  test("saving a name, title and work email adds the backup admin to the people page", async ({
+    page,
+  }) => {
+    await dayTwoComDash(page);
+    await prompt(page).getByLabel("Name").fill("Maria Santos");
+    await prompt(page).getByLabel("Job title").fill("Finance manager");
+    await prompt(page).getByLabel("Work email").fill("maria@kalayaanfoods.example");
+    await prompt(page).getByRole("button", { name: "Save backup admin" }).click();
+    await expect(page.getByRole("heading", { name: "Name a backup admin" })).toHaveCount(0);
+    await page.getByRole("button", { name: "See your people" }).click();
+    await expect(page.getByText("Maria Santos")).toBeVisible();
+  });
+
+  test("an email that isn't an email shows the field's error and adds no one", async ({ page }) => {
+    await dayTwoComDash(page);
+    await prompt(page).getByLabel("Name").fill("Maria Santos");
+    await prompt(page).getByLabel("Job title").fill("Finance manager");
+    await prompt(page).getByLabel("Work email").fill("maria");
+    await prompt(page).getByRole("button", { name: "Save backup admin" }).click();
+    await expect(prompt(page).getByText("Enter a valid work email")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Name a backup admin" })).toBeVisible();
+  });
+
+  test("Not now hides the prompt", async ({ page }) => {
+    await dayTwoComDash(page);
+    await prompt(page).getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByRole("heading", { name: "Name a backup admin" })).toHaveCount(0);
   });
 });

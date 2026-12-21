@@ -54,11 +54,16 @@ import {
   interestedCompanies,
   jobFor,
   matchReason,
+  agentFinal,
   profileCompleteness,
   profileGaps,
   searchTerms,
   searcherRoles,
-  topNumbers,
+  CLAIM_SIGN_IN,
+  comDashFigures,
+  currentRoute,
+  figureRows,
+  searchAppearance,
   visibilityByDay,
   visibilityNote,
   allowed,
@@ -134,9 +139,12 @@ import type { ConnectionItem } from "@/services/comlinked";
 import {
   approver,
   backupAdmin,
+  backupAdminSchema,
+  backupPromptShown,
   contactRequestsToMe,
   meetingAttendees,
   KALAYAAN_LOGO,
+  KALAYAAN_BACKUP,
   KALAYAAN_PEOPLE,
   PEOPLE,
   peopleRows,
@@ -167,6 +175,29 @@ describe("claiming", () => {
     expect(getState().claimStep).toBe(1);
     act.claimConfirm("yes");
     expect(getState().claimStep).toBe(2);
+  });
+
+  it("offers only Google and an emailed link to sign in", () => {
+    expect(CLAIM_SIGN_IN).toEqual(["Continue with Google", "Email me a sign-in link"]);
+  });
+
+  it.each(CLAIM_SIGN_IN)(
+    "finishes from the claim message in three actions with %s, on ComDash's Overview",
+    () => {
+      openStop(2);
+      act.claimOpen();
+      act.claimConfirm("yes");
+      act.claimFinish();
+      expect(getState().claimed).toBe(true);
+      expect(currentRoute()).toBe("dash");
+    },
+  );
+
+  it("lands on ComDash's Overview from the full Demo's claim too", () => {
+    act.claimNext();
+    act.claimConfirm("yes");
+    act.claimFinish();
+    expect(currentRoute()).toBe("dash");
   });
 
   it("offers the three best matches before claiming and lists them after", () => {
@@ -277,7 +308,18 @@ describe("the two-weeks-in preset", () => {
 });
 
 describe("Kalayaan Foods' people", () => {
-  it("has four people with job titles and roles: two admins and two Authorized Users", () => {
+  it("starts a newly claimed Company with only its primary admin and two Authorized Users", () => {
+    newCompany();
+    expect(getState().me.people.map((p) => [p.name, p.title, p.role])).toEqual([
+      ["Ana Reyes", "Owner", "primary"],
+      ["Liza Manalo", "Sales lead", "sales"],
+      ["Paolo Villanueva", "Purchasing officer", "procurement"],
+    ]);
+    expect(backupAdmin()).toBeNull();
+  });
+
+  it("has four people two weeks in, Marco Dizon named as backup admin", () => {
+    act.demoActive();
     expect(getState().me.people.map((p) => [p.name, p.title, p.role])).toEqual([
       ["Ana Reyes", "Owner", "primary"],
       ["Marco Dizon", "Operations manager", "backup"],
@@ -290,6 +332,7 @@ describe("Kalayaan Foods' people", () => {
   });
 
   it("gives each person an invented email on Kalayaan's domain and a visibly fake phone", () => {
+    act.demoActive();
     getState().me.people.forEach((p) => {
       expect(p.email).toMatch(/^[a-z]+@kalayaanfoods\.example$/);
       expect(p.phone).toMatch(/^\+63 2 0000 \d{4}$/);
@@ -299,6 +342,8 @@ describe("Kalayaan Foods' people", () => {
   it("signs ComMail, approves the agent and attends its meeting as the admins", () => {
     expect(signature()).toBe("Ana Reyes for your company");
     expect(approver()).toBe("Ana Reyes, Owner");
+    expect(meetingAttendees()).toBe("Ana Reyes");
+    act.demoActive();
     expect(meetingAttendees()).toBe("Ana Reyes and Marco Dizon");
   });
 
@@ -316,6 +361,7 @@ describe("Kalayaan Foods' people", () => {
 });
 
 describe("roles and what each can do", () => {
+  beforeEach(() => act.demoActive());
   const row = (id: string) => peopleRows().find((r) => r.person.id === id);
   const rights = () =>
     peopleRows().map((r) => [r.person.id, r.canMakePrimary, r.canRemove] as const);
@@ -416,16 +462,84 @@ describe("roles and what each can do", () => {
     expect(meetingAttendees()).toBe("Ana Reyes");
   });
 
-  it("starts with the four people again after a fresh start", () => {
+  it("starts with the three people again, and no backup, after a fresh start", () => {
     act.makePrimary("marco");
     act.removePerson("liza");
     act.demoNew();
     expect(peopleRows().map((r) => [r.person.id, r.role])).toEqual([
       ["ana", "Primary admin"],
-      ["marco", "Backup admin"],
       ["liza", "Authorized user · Sales"],
       ["paolo", "Authorized user · Procurement"],
     ]);
+  });
+});
+
+describe("the backup admin prompt", () => {
+  const MARIA = {
+    name: "Maria Santos",
+    title: "Finance manager",
+    email: "maria@kalayaanfoods.example",
+  };
+
+  it("never shows during the claim or on the claim day", () => {
+    openStop(2);
+    expect(backupPromptShown()).toBe(false);
+    act.claimOpen();
+    act.claimConfirm("yes");
+    expect(backupPromptShown()).toBe(false);
+    act.claimFinish();
+    expect(backupPromptShown()).toBe(false);
+  });
+
+  it("shows on the second visit, the Day 2 morning, while there is no backup admin", () => {
+    newCompany();
+    act.morning("1");
+    expect(getState().day).toBe(2);
+    expect(backupPromptShown()).toBe(true);
+  });
+
+  it("stays dismissed for the session once dismissed", () => {
+    newCompany();
+    act.morning("1");
+    act.dismissBackupPrompt();
+    expect(backupPromptShown()).toBe(false);
+    act.morning("1");
+    expect(backupPromptShown()).toBe(false);
+  });
+
+  it("never shows for a Company that already has a backup admin", () => {
+    act.demoActive();
+    expect(backupPromptShown()).toBe(false);
+  });
+
+  it("adds the person as backup admin, sends nothing, and lists them on the people page", () => {
+    newCompany();
+    act.morning("1");
+    const toast = vi.fn();
+    setHandlers({ toast });
+    act.addBackupAdmin(MARIA);
+    expect(backupAdmin()).toMatchObject({ ...MARIA, role: "backup" });
+    expect(peopleRows().map((r) => [r.person.name, r.role])).toContainEqual([
+      "Maria Santos",
+      "Backup admin",
+    ]);
+    expect(backupPromptShown()).toBe(false);
+    expect(toast).toHaveBeenCalledWith(
+      "Maria Santos is your backup admin. Nothing was sent.",
+      undefined,
+      { label: "See your people", act: "nav", arg: "people" },
+    );
+  });
+
+  it.each([
+    ["an empty name", { ...MARIA, name: " " }],
+    ["an email that isn't an email", { ...MARIA, email: "maria" }],
+  ])("adds no one for %s", (_, input) => {
+    newCompany();
+    act.morning("1");
+    act.addBackupAdmin(input);
+    expect(backupAdmin()).toBeNull();
+    expect(backupAdminSchema.safeParse(input).success).toBe(false);
   });
 });
 
@@ -689,40 +803,54 @@ describe("Interest Level", () => {
   });
 });
 
-describe("Overview figures", () => {
-  it("hides comparisons until there is a previous period", () => {
+describe("ComDash Figures", () => {
+  // The one place the Figures' wording is pinned; every other test reads it from comDashFigures().
+  it("are the five Figures, in order, each with its report's anchor, heading and empty line", () => {
     newCompany();
-    expect(topNumbers().map((n) => n.label)).toEqual([
-      "Search appearances",
-      "Recommendations",
-      "Messages",
-      "Introductions",
-      "Profile views",
-      "Profile saves",
+    expect(comDashFigures().map((f) => [f.label, f.anchor, f.report, f.empty])).toEqual([
+      ["Profile views", "figure-views", "Who viewed your profile", "No profile views yet"],
+      [
+        "Times you showed up in search",
+        "figure-search",
+        "Who found you in search",
+        "No search appearances yet",
+      ],
+      [
+        "Times you were recommended as a match",
+        "figure-recommended",
+        "Who you were recommended to",
+        "No recommendations yet",
+      ],
+      [
+        "Matches your agent found",
+        "figure-agent-matches",
+        "Matches your agent found",
+        "Your agent hasn’t found any matches yet",
+      ],
+      [
+        "Appointments your agent booked",
+        "figure-agent-appointments",
+        "Appointments your agent booked",
+        "Your agent hasn’t booked any appointments yet",
+      ],
     ]);
-    expect(topNumbers().every((n) => n.change === null)).toBe(true);
-    act.morning("1");
-    expect(topNumbers().every((n) => n.change === null)).toBe(true);
   });
 
-  it("highlights Messages and only Messages", () => {
-    act.demoActive();
-    expect(
-      topNumbers()
-        .filter((n) => n.star)
-        .map((n) => n.label),
-    ).toEqual(["Messages"]);
+  it("hides comparisons until there is a previous period", () => {
+    newCompany();
+    expect(comDashFigures().every((f) => f.change === null)).toBe(true);
+    act.morning("1");
+    expect(comDashFigures().every((f) => f.change === null)).toBe(true);
   });
 
   it("compares the last 7 days with the 7 before once two weeks have passed", () => {
     act.demoActive();
-    expect(topNumbers().map((n) => [n.label, n.value, n.change, n.trend])).toEqual([
-      ["Search appearances", 3, "1 more than before", "up"],
-      ["Recommendations", 1, "Same as before", "same"],
-      ["Messages", 3, "1 more than before", "up"],
-      ["Introductions", 1, "1 more than before", "up"],
-      ["Profile views", 4, "4 more than before", "up"],
-      ["Profile saves", 2, "2 more than before", "up"],
+    expect(comDashFigures().map((f) => [f.key, f.value, f.change, f.trend])).toEqual([
+      ["views", 4, "4 more than before", "up"],
+      ["search", 3, "1 more than before", "up"],
+      ["recommended", 3, "2 more than before", "up"],
+      ["agent-matches", 4, "4 more than before", "up"],
+      ["agent-appointments", 1, "1 more than before", "up"],
     ]);
   });
 
@@ -735,13 +863,181 @@ describe("Overview figures", () => {
       ]),
       ...Array.from({ length: 4 }, (): [string, Kind, number] => ["sari", "viewed", 15]),
     ]);
-    expect(topNumbers().find((n) => n.key === "viewed")).toMatchObject({
+    expect(comDashFigures().find((f) => f.key === "views")).toMatchObject({
       value: 4,
       change: "60%",
       trend: "down",
     });
   });
 
+  it("counts a search whose words match one of the Company's tags, though the name doesn't match", () => {
+    withSignals([
+      ["palengke", "search", 18, "frozen lumpia"],
+      ["sari", "search", 19, "Kalayaan"],
+    ]);
+    expect(searchAppearance("frozen lumpia")).toBe("your tag Frozen foods");
+    expect(comDashFigures().find((f) => f.key === "search")?.value).toBe(2);
+    expect(figureRows("search").map((r) => [r.company.name, r.detail])).toEqual([
+      ["Sari Central Wholesale", "Searched “Kalayaan”, which matches your name"],
+      ["Palengke Online", "Searched “frozen lumpia”, which matches your tag Frozen foods"],
+    ]);
+  });
+
+  it("counts every recorded search Interest Signal, as the timeline and visibility do", () => {
+    withSignals([
+      ["palengke", "search", 18, "frozen lumpia"],
+      ["tindahan", "search", 19, "polvoron"],
+    ]);
+    expect(searchAppearance("polvoron")).toBeNull();
+    expect(comDashFigures().find((f) => f.key === "search")?.value).toBe(2);
+    expect(figureRows("search").map((r) => [r.company.id, r.detail])).toEqual([
+      ["tindahan", "Searched “polvoron”"],
+      ["palengke", "Searched “frozen lumpia”, which matches your tag Frozen foods"],
+    ]);
+  });
+
+  it("counts as many search appearances two weeks in as Visibility by day shows for the week", () => {
+    act.demoActive();
+    const week = visibilityByDay().filter((d) => d.day > getState().day - 7);
+    const searches = week.reduce((sum, d) => sum + d.searches, 0);
+    expect(comDashFigures().find((f) => f.key === "search")?.value).toBe(searches);
+  });
+
+  it("leaves every company's Interest Level two weeks in as it was before the Figures", () => {
+    act.demoActive();
+    expect(interestedCompanies().map((r) => [r.company.id, r.level])).toEqual([
+      ["hapag", "Hot"],
+      ["luntian", "Hot"],
+      ["pack", "Hot"],
+      ["nordhavn", "Hot"],
+      ["maple", "Warm"],
+      ["sari", "New"],
+      ["malaya", "New"],
+      ["lakbay", "New"],
+      ["tindahan", "New"],
+      ["palengke", "New"],
+      ["kainan", "New"],
+      ["bukas", "New"],
+      ["paaralan", "New"],
+    ]);
+  });
+
+  it("still makes a company Hot when it messages and Warm when it saves", () => {
+    withSignals([
+      ["sari", "messaged", 20],
+      ["hapag", "saved", 20],
+    ]);
+    expect(interestLevel("sari")).toBe("Hot");
+    expect(interestLevel("hapag")).toBe("Warm");
+  });
+
+  it("on Day 1 shows the three matching Figures above zero and the agent's two at 0, each to start", () => {
+    newCompany();
+    expect(comDashFigures().map((f) => [f.key, f.value, f.startAgent])).toEqual([
+      ["views", 1, false],
+      ["search", 1, false],
+      ["recommended", 1, false],
+      ["agent-matches", 0, true],
+      ["agent-appointments", 0, true],
+    ]);
+    expect(firstMatches().map((c) => c.name)).toEqual([
+      "Maple Bay Grocers",
+      "Nordhavn Freight Forwarders",
+      "Pacific Pack Solutions",
+    ]);
+  });
+
+  it("on Day 14 shows all five above zero, the matching three larger than on Day 1", () => {
+    act.demoActive();
+    const values = comDashFigures().map((f) => f.value);
+    expect(values.every((v) => v > 0)).toBe(true);
+    expect(values.slice(0, 3).every((v) => v > 1)).toBe(true);
+  });
+
+  it("lists each Figure's companies in its report, and none for a Figure at 0", () => {
+    newCompany();
+    expect(figureRows("views").map((r) => [r.company.name, r.when])).toEqual([
+      ["Luntian Foods Inc.", "Today"],
+    ]);
+    expect(figureRows("recommended")[0]?.company.name).toBe("Pacific Pack Solutions");
+    expect(figureRows("recommended")[0]?.detail).toBe(
+      "Makes food-grade packaging for products like yours.",
+    );
+    expect(figureRows("agent-matches")).toEqual([]);
+  });
+
+  it("read the agent's runs, so a run started and booked from the agent screen raises both", () => {
+    newCompany();
+    act.agentStart();
+    const found = getState().agent?.cands.length ?? 0;
+    expect(found).toBeGreaterThan(0);
+    expect(comDashFigures().find((f) => f.key === "agent-matches")?.value).toBe(found);
+    expect(comDashFigures().find((f) => f.key === "agent-appointments")?.value).toBe(0);
+    act.agentPlay();
+    act.agentDecide("a|approve");
+    act.agentPlay();
+    act.agentDecide("b|approve");
+    act.agentPlay();
+    expect(getState().agent?.booked).toBe(true);
+    expect(comDashFigures().find((f) => f.key === "agent-appointments")?.value).toBe(1);
+    const booked = figureRows("agent-appointments");
+    expect(booked).toHaveLength(1);
+    expect(booked[0]?.when).toBe("Wednesday at 2:00 p.m., Manila time");
+    expect(booked[0]?.detail).toBe("Attending: Ana Reyes");
+    // Each candidate's Match Score is the seven-category one out of 100, as the agent's report
+    // shows it: the booked company's is its final score.
+    const run = getState().agent;
+    const chosen = figureRows("agent-matches").find((r) => r.company.id === run?.chosen?.id);
+    expect(chosen?.when).toBe("Match Score 80/100");
+    expect(run && agentFinal(run).total).toBe(80);
+    for (const row of figureRows("agent-matches"))
+      expect(row.when).toMatch(/^Match Score \d+\/100$/);
+  });
+
+  it("lists each candidate the agent found with its Match Score and where it ended", () => {
+    act.demoActive();
+    // Pacific Pack was booked at its final score; Tala's agent talked with yours, scored at its
+    // desk score of 73 plus its qualification of 6; the two unclaimed profiles were never engaged.
+    expect(figureRows("agent-matches").map((r) => [r.company.id, r.when, r.detail])).toEqual([
+      ["pack", "Match Score 84/100", "Appointment booked"],
+      ["tala", "Match Score 79/100", "Its agent talked with yours"],
+      ["kahon", "Match Score 59/100", "Not engaged: hasn’t claimed its profile"],
+      ["tibay", "Match Score 50/100", "Not engaged: hasn’t claimed its profile"],
+    ]);
+  });
+
+  it("shows a run still in progress at desk scores, and a declined meeting as declined", () => {
+    newCompany();
+    act.agentStart();
+    const run = getState().agent!;
+    const chosenRow = () =>
+      figureRows("agent-matches").find((r) => r.company.id === run.chosen?.id);
+    // Before the agents have talked: no one has talked yet, and the chosen company shows its desk score.
+    expect(chosenRow()?.when).toBe(
+      "Match Score " + (run.chosen!.desk + (run.chosen!.cat7 ?? 0)) + "/100",
+    );
+    expect(chosenRow()?.detail).toBe("Its agent hasn’t replied yet");
+    for (const c of run.top.filter((t) => t.id !== run.chosen?.id))
+      expect(figureRows("agent-matches").find((r) => r.company.id === c.id)?.detail).toBe(
+        "Engaged: its agent hasn’t replied yet",
+      );
+    // Playing to Gate A: talking, but no final score yet, so still the desk score.
+    act.agentPlay();
+    expect(chosenRow()?.detail).toBe("Its agent is still talking with yours");
+    expect(chosenRow()?.when).toBe(
+      "Match Score " + (run.chosen!.desk + (run.chosen!.cat7 ?? 0)) + "/100",
+    );
+    act.agentDecide("a|approve");
+    act.agentPlay();
+    expect(chosenRow()?.when).toBe("Match Score " + agentFinal(run).total + "/100");
+    expect(chosenRow()?.detail).toBe("Waiting on you to confirm the meeting");
+    act.agentDecide("b|decline");
+    act.agentPlay();
+    expect(chosenRow()?.detail).toBe("You declined the meeting");
+  });
+});
+
+describe("Overview figures", () => {
   it("counts companies that reached each funnel step in the last 14 days", () => {
     act.demoActive();
     const funnel = interestFunnel();
@@ -1068,7 +1364,7 @@ describe("a company that has just claimed with no signals", () => {
     expect(searcherRoles()).toEqual([]);
     expect(industryGroups()).toEqual([]);
     expect(searchTerms()).toEqual([]);
-    expect(topNumbers().every((n) => n.value === 0 && n.change === null)).toBe(true);
+    expect(comDashFigures().every((f) => f.value === 0 && f.change === null)).toBe(true);
   });
 });
 
@@ -1372,11 +1668,11 @@ describe("plan views", () => {
   });
 
   it("leaves the MVP's own figures unchanged when another view is selected", () => {
-    const before = { rows: interestedCompanies(), numbers: topNumbers(), next: nextAction() };
+    const before = { rows: interestedCompanies(), numbers: comDashFigures(), next: nextAction() };
     act.setView("pro");
     expect(getState().view).toBe("pro");
     expect(interestedCompanies()).toEqual(before.rows);
-    expect(topNumbers()).toEqual(before.numbers);
+    expect(comDashFigures()).toEqual(before.numbers);
     expect(nextAction()).toEqual(before.next);
     expect(profileGaps().length).toBeGreaterThan(0);
   });
@@ -3074,7 +3370,9 @@ describe("the people a Company may see of another", () => {
   });
 
   it("gives every person a different id, so a Contact Request names one person", () => {
-    const ids = [...KALAYAAN_PEOPLE, ...Object.values(PEOPLE).flat()].map((p) => p.id);
+    const ids = [...KALAYAAN_PEOPLE, KALAYAAN_BACKUP, ...Object.values(PEOPLE).flat()].map(
+      (p) => p.id,
+    );
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -3518,7 +3816,7 @@ describe("Day 0, before any Claim", () => {
       score(),
       nextAction(),
       interestedCompanies(),
-      topNumbers(),
+      comDashFigures(),
       visibilityByDay(),
       visibilityNote(),
       interestFunnel(),
@@ -3804,18 +4102,16 @@ describe("the claim message", () => {
     expect(getState().ai).toBe(false);
     expect(claimMessage().paragraphs[1]).toContain("3 ECCP members already match");
     act.claimOpen();
-    act.claimNext();
     act.claimConfirm("yes");
     act.claimFinish();
     expect(getState().claimed).toBe(true);
     expect(firstMatches()).toHaveLength(3);
   });
 
-  it("opens the first claim screen from its button, and the Claim then runs as before", () => {
+  it("opens the profile check from its button, since the link came to the work email", () => {
     openStop(2);
     act.claimOpen();
-    expect(getState()).toMatchObject({ claimMessageShown: false, claimStep: 0, claimed: false });
-    act.claimNext();
+    expect(getState()).toMatchObject({ claimMessageShown: false, claimStep: 1, claimed: false });
     act.claimConfirm("yes");
     act.claimFinish();
     expect(getState().claimed).toBe(true);

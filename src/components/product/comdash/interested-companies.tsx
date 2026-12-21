@@ -188,7 +188,7 @@ export function InterestedCompanies() {
     );
   if (!rows.length) {
     return (
-      <DashPanel title="Interested companies" note="last 14 days">
+      <DashPanel title="Interested companies" note="last 14 days" focus>
         <EmptyNote>
           No interested companies yet. Companies that find you, view or save your profile, or
           message you appear here.
@@ -197,7 +197,7 @@ export function InterestedCompanies() {
     );
   }
   return (
-    <DashPanel title={title} note={note}>
+    <DashPanel title={title} note={note} focus>
       <LevelFilter value={level} levels={rows.map((r) => r.level)} onChange={setLevel} />
       {!chosen.length ? <EmptyNote>No companies at this Interest Level.</EmptyNote> : null}
       {shown.length || otherChambers.length ? (

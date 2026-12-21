@@ -5,8 +5,9 @@ import { cn } from "@/lib/utils";
 
 /** One ComDash panel: a section under its title, with an optional note beside the title. A panel
  * with no title is named by `label` instead. `focus` makes it the screen's Focus panel, the one
- * raised panel that holds the thing to act on now. */
+ * raised panel that holds the thing to act on now. `id` lets a link lead to it. */
 export function DashPanel({
+  id,
   title,
   note,
   label,
@@ -14,6 +15,7 @@ export function DashPanel({
   className,
   children,
 }: {
+  id?: string;
   title?: ReactNode;
   note?: ReactNode;
   label?: string;
@@ -22,7 +24,12 @@ export function DashPanel({
   children: ReactNode;
 }) {
   return (
-    <section className={cn("cd-panel", className)} aria-label={label} {...focusPanel(focus)}>
+    <section
+      id={id}
+      className={cn("cd-panel", className)}
+      aria-label={label}
+      {...focusPanel(focus)}
+    >
       {title ? (
         <div className="cd-ph">
           <h2 className="a-h2">{title}</h2>

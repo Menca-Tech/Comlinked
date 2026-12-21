@@ -20,16 +20,22 @@ describe("SignInForm", () => {
     auth.signInWithOtp.mockReset().mockResolvedValue({ error: null });
   });
 
-  it.each([
-    ["Continue with Google", "google"],
-    ["Continue with Facebook", "facebook"],
-  ])("%s starts that provider's sign-in and returns to the callback", async (name, provider) => {
+  it("Continue with Google starts Google's sign-in and returns to the callback", async () => {
     render(<SignInForm />);
-    await userEvent.click(screen.getByRole("button", { name }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
     expect(auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider,
+      provider: "google",
       options: { redirectTo: callback },
     });
+  });
+
+  it("offers only Google and an emailed link: no Facebook and no mobile number", () => {
+    render(<SignInForm />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Continue with Google",
+      "Email me a sign-in link",
+    ]);
+    expect(screen.queryByText(/Facebook|mobile/i)).not.toBeInTheDocument();
   });
 
   it("emails a sign-in link and confirms where it went", async () => {

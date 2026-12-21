@@ -112,11 +112,11 @@ async function agentRunToEnd(page: Page) {
   }
 }
 
-/** Stop 2's claim, as far as the step headed `heading`. */
+/** Stop 2's claim, as far as the step headed `heading`: the message opens the profile check, and
+ * signing in lands on ComDash, one click from the day-one Matches. */
 async function claimAsFarAs(page: Page, heading: string) {
   await openAt(page, "/app/claim?stop=2", "Your company profile on ComLinked is ready");
   const steps: [string, () => Promise<void>][] = [
-    ["Your company is already here", () => press(page, "Claim your profile")],
     ["Check your company profile", () => press(page, "Claim your profile")],
     [
       "Sign in",
@@ -125,7 +125,11 @@ async function claimAsFarAs(page: Page, heading: string) {
         await press(page, "Confirm and claim");
       },
     ],
-    ["Meet your 3 matches today", () => press(page, "Continue with Google")],
+    ["Kalayaan Foods Inc.", () => press(page, "Continue with Google")],
+    [
+      "Meet your 3 matches today",
+      () => page.getByRole("link", { name: "Open Matches", exact: true }).click(),
+    ],
   ];
   for (const [title, go] of steps) {
     await go();
@@ -188,11 +192,6 @@ const SCREENS: Screen[] = [
     name: "Stop 2's message from ECCP",
     at: paths.product.claim,
     open: (page) => openAt(page, "/app/claim?stop=2", "Your company profile on ComLinked is ready"),
-  },
-  {
-    name: "the claim's first step",
-    at: paths.product.claim,
-    open: (page) => claimAsFarAs(page, "Your company is already here"),
   },
   {
     name: "the claim's profile check",
@@ -345,9 +344,20 @@ const SCREENS: Screen[] = [
     name: "ComDash Overview for a Company that has just claimed",
     at: paths.dashTabs.overview,
     open: async (page) => {
-      await claimAsFarAs(page, "Meet your 3 matches today");
-      await press(page, "Go to my ComDash");
+      await claimAsFarAs(page, "Kalayaan Foods Inc.");
       await expect(page.getByRole("heading", { name: "Next action" })).toBeVisible();
+    },
+  },
+  {
+    name: "ComDash Overview on the Day 2 morning, asking for a backup admin",
+    at: paths.dashTabs.overview,
+    open: async (page) => {
+      await openAt(page, paths.preview.stop(paths.product.digest, 3), "Morning digest");
+      await page
+        .getByRole("navigation")
+        .getByRole("button", { name: "ComDash", exact: true })
+        .press("Enter"); // The dev server's badge covers the phone's first tab.
+      await expect(page.getByRole("heading", { name: "Name a backup admin" })).toBeVisible();
     },
   },
   {

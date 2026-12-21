@@ -2258,8 +2258,9 @@
   gap: var(--panel-gap);
   min-width: 0;
 }
-/* The number tiles: six small panels, two to a row on a phone. The label takes the space above,
-   so the figures line up along a row. */
+/* The ComDash Figures: five small panels, two to a row on a phone. The label takes the space
+   above, so the figures line up along a row; a long label wraps. Each tile is a link to its
+   report. */
 .cl-product .cd-tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2268,13 +2269,34 @@
 .cl-product .cd-tile {
   gap: var(--space-1);
 }
+.cl-product .cd-tile-link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
 .cl-product .cd-tile .cd-k {
   flex: 1;
+  overflow-wrap: anywhere;
 }
-/* A tile that is the Focus panel is raised like any other, and keeps the tiles' padding so the
-   row stays in line. */
-.cl-product .cd-tile[data-focus-panel] {
-  padding: var(--panel-pad);
+.cl-product .cd-tile-link:hover .cd-k,
+.cl-product .cd-tile-link:focus-visible .cd-k {
+  color: var(--color-accent-strong);
+  text-decoration: underline;
+}
+/* The Figures' reports, one panel each. A report led to from its tile stops clear of the top
+   bar. */
+.cl-product .cd-reports {
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+  min-width: 0;
+}
+.cl-product .cd-report {
+  scroll-margin-top: var(--space-12);
 }
 .cl-product .cd-stat {
   display: flex;
@@ -2676,6 +2698,12 @@
 .cl-product .cd-link:hover,
 .cl-product .cd-link:focus-visible {
   text-decoration: underline;
+}
+/* On a phone the link is a full 44px tap target. */
+@media (max-width: 899px) {
+  .cl-product .cd-link {
+    min-height: var(--space-11);
+  }
 }
 /* ComDash: plan switcher, Interest Signals and Connections. */
 .cl-product .cd-plan {
@@ -3113,9 +3141,12 @@
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   }
 }
+/* On a laptop the Figures share one row, a column each, however many there are. */
 @media (min-width: 1101px) {
   .cl-product .cd-tiles {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .cl-product .cd-row3 {
     grid-template-columns: minmax(0, 1fr) var(--side-width);

@@ -4,7 +4,7 @@ import { SignInContent } from "@/components/marketing/sign-in-content";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to ComLinked with Google, Facebook or an email link.",
+  description: "Sign in to ComLinked with Google or an email link.",
 };
 
 export default async function SignInPage({

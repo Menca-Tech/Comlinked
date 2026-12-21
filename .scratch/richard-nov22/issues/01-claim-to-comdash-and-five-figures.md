@@ -11,7 +11,7 @@
 
 **Blocked by:** None — can start immediately. First of three sessions, run in order on one branch.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Sign-in anywhere in the Demo offers only "Continue with Google" and "Email me a sign-in link"; no Facebook, no mobile number, no one-time code step
 - [ ] On the claim path, opening the claim, confirming the profile and choosing either option finishes the claim in three actions, with no "Open the sign-in link" step
@@ -120,3 +120,53 @@ Guardrails
 - Nothing is stored or sent; no new dependencies; the Demo stays free, with no prices, tiers or locked content.
 - If the spec and the code disagree in a way this prompt doesn't settle, choose the reading closest to the spec, record it in the Outcome, and carry on.
 ```
+
+## Outcome
+
+Built 2026-12-21, uncommitted (the run's engine commits).
+
+**What changed**
+
+- Seam (`src/services/comlinked`): `comDashFigures()` and `figureRows(key)` replace `topNumbers()`/`TILES`; the five labels, anchors (`figure-views`, `figure-search`, `figure-recommended`, `figure-agent-matches`, `figure-agent-appointments`), report headings and empty lines live once in `FIGURES`. `searchAppearance(words)` says what a search matched: the name, a word shared with one of the Company's tags, or its description. The search Figure counts every recorded search Interest Signal, as the timeline, notifications, Visibility by day and Interest Level do, and its report adds "which matches your tag …" where a search matched something. The agent Figures read a new `agentHistory` of runs (each `AgentRun` now carries its `day`). `CLAIM_SIGN_IN` lists the two sign-in options; `claimOpen` opens the profile check; `claimFinish` lands on `dash`; `claimSub` and its state are gone. `backupAdminSchema`, `backupPromptShown()`, `act.addBackupAdmin` and `act.dismissBackupPrompt` add the backup admin prompt. A new Company starts with Ana, Liza and Paolo; the two-weeks-in preset adds Marco Dizon (`KALAYAAN_BACKUP`).
+- The agent Matches report shows each candidate's seven-category Match Score out of 100, as the agent's own report totals it: the chosen company's final score (`agentFinal`), and for the others their desk score plus any qualification they had (`matchScoreOf`). A seam test (review fix 01-r2-F13) pins the two-weeks-in report row by row: Pacific Pack booked at 84, Tala talked with at 79 (73 plus 6), and the two unclaimed profiles not engaged at 59 and 50, so a wrong score or "where it ended" now fails.
+- Screens: `FigureTiles` (top-numbers.tsx), `FigureReports`, `RecommendedCompanies` and `BackupAdminPrompt` on the Overview; the Figures moved off the Interest Signals tab, whose Focus panel is now Interested companies (it was the Messages tile); the Messages figure left the Interest Signals card; the Profile card shows the description. Facebook, the mobile number and the one-time code are gone from the claim and from the marketing sign-in form.
+- Tests: Vitest 430 passed (5 skipped: the RLS integration file, as before); Playwright 563 passed, all passed but not in one run (after review fixes: one expectation that still read the old search count was corrected and the account-menu keyboard test, a timing flake, passed alone). `pnpm build` passed in a scratch copy.
+
+**Differs from the spec, and why**
+
+- (Reverted in review.) The search Figure first counted only searches whose words matched the profile, which dropped seeded searches such as "polvoron" that the timeline and Visibility by day still count. It now counts every recorded search: Day 14 reads 3, "1 more than before".
+- To make Day 14's recommendations larger than Day 1's, the two-weeks-in preset gained two recommendation signals (Maple Bay on Day 9, Pacific Pack on Day 11), chosen so no Interest Level changes. It also holds one agent run from Day 11 that booked a meeting, with no ComMail handoff thread.
+- The profile check's checkbox is still needed before "Confirm and claim", so the claim is three actions but four taps.
+- The day-one Matches still arrive one after another the first time Matches opens after the claim.
+
+**Coding-standards result** (coding-standards skill, diff-first, run after the review fixes)
+
+- [tooling] `pnpm lint`, `pnpm type:check`, `pnpm test` and `pnpm build` are green; Playwright and axe pass (see Tests).
+- Architecture [review]: the Figures, their labels, anchors and rows are derived at the Service Seam (`comDashFigures`, `figureRows`); screens read them through `useSimulation`. Nothing reads env, a database or a route by hand; links come from `src/paths.ts`.
+- Auth, data and web security [review]: not touched. No Server Action, auth check, header or cookie changed; the sign-in form only lost options.
+- TypeScript [review]: no `any`, non-null `!` or silencing `as` in the added lines. The one silencing `as` (top-numbers.test.tsx) became a guard. `FigureKey` is derived from `FIGURES` (`as const`), as `ProfileStep` is.
+- React [review]: `"use client"` sits on the leaves that read the browser-held simulation (ADR 0010): the tiles, reports, recommended companies and the backup admin prompt.
+- UI and accessibility [review]: existing tokens only; one Focus panel per screen holds again (Interested companies on Interest Signals); `.cd-link` is 44px tall on phones, so "Open Matches" and "Start your agent" are full tap targets; focus moves to a report's heading and reduced motion jumps.
+- Clean: met. Each new component has one job; no dead code from the removed sign-in options or tiles; the misplaced doc comment on `removePerson` is back on it.
+- Maintainable: met after review fix 01-r2-F9. The five labels, anchors, report headings and empty lines live once in `FIGURES`; tiles and reports read them through `comDashFigures()`. One seam test in `simulation.test.ts` pins the wording; `top-numbers.test.tsx`, `summary-cards.test.tsx`, `e2e/pilot-preview.spec.ts` and `e2e/product-smoke.spec.ts` read the Figures from `comDashFigures()` (the e2e specs through `comDashFigure(key)` in `e2e/demo-helpers.ts`), and the "Start your agent" link is checked against `paths.product.agent`. (The first pass reported this as met while the tests still copied the wording by hand.)
+- Scalable: met. A sixth Figure is one `FIGURES` entry and one `FIGURE_ROWS` entry; the key type follows, and the laptop row sizes itself to the number of tiles.
+- Size: every new component is under 100 lines. `simulation.ts` was already over 5,000 lines and was extended, not rebuilt, so it was not split; the Figures section (about 200 lines) is the natural piece to move into its own seam module later.
+- Docs [review]: `docs/design-system/README.md` still names "The Messages tile" as the Interest Signals Focus panel. The ticket leaves that file untouched, so it needs a human edit.
+
+**Choices left for the user**
+
+- The Interest Signals tab's Focus panel: Interested companies was chosen, as the panel that holds the companies to act on; `docs/design-system/README.md` needs its table row updated to match.
+- The agent Matches report scores candidates the agent never engaged as desk score plus 0 for qualification, out of 100; ticket 02's Shortlist may want its own reading.
+- The 44px phone height applies to every `.cd-link`, so the Overview's existing summary card links grew too.
+
+- Whether the authorization checkbox should fold into the Confirm button to make it a true three taps.
+- The report headings ("Who viewed your profile", "Who found you in search", "Who you were recommended to") and "Recommended companies".
+- "Start your agent" links to the agent screen, which the Pilot Preview hides until ticket 02 shows the agent on every Stop.
+
+## Comments
+
+**Run if-richard-nov22-20261221092601 stopped with three verified findings open; fixed by hand in the main session and committed (2026-12-21).**
+
+- The agent Matches report now follows how far a run got: "hasn't replied yet", "still talking", "Waiting on you to confirm the meeting", "You declined the meeting", Nurture, Drop or "Appointment booked". The Match Score stays the desk score until the final score is given. New test: in progress and declined (simulation.test.ts). The Nurture and Drop wordings have no test of their own.
+- The claim's Sign in screen is now checked before leaving it: only Google and the emailed link, no textbox, Facebook, mobile or one-time code (`expectClaimSignInOnly` in e2e/pilot-preview.spec.ts).
+- The new e2e lines take their routes from src/paths.ts.

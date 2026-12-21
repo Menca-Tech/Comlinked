@@ -11,15 +11,15 @@ import { Tag } from "@/components/product/tag";
 import { useSimulation } from "@/components/product/use-simulation";
 import { paths } from "@/paths";
 import {
+  cap,
+  comDashFigures,
   companyLine,
   connectionSummary,
   interestedCompanies,
   laterItemShown,
   profileCompleteness,
   profileGaps,
-  topNumbers,
   visibilityByDay,
-  type TopNumber,
 } from "@/services/comlinked";
 
 function Stat({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
@@ -40,14 +40,13 @@ function CardLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** Interested Companies, messages and search appearances, visibility by day and the Hot
- * Companies, each opening its timeline. */
+/** Interested Companies and search appearances, visibility by day and the Hot Companies, each
+ * opening its timeline. */
 export function InterestSignalsCard() {
   useSimulation();
   const interested = interestedCompanies();
   const hot = interested.filter((x) => x.level === "Hot");
-  const numbers = topNumbers();
-  const week = (key: TopNumber["key"]) => numbers.find((n) => n.key === key)?.value ?? 0;
+  const search = comDashFigures().find((f) => f.key === "search");
   return (
     <DashPanel
       title="Interest Signals"
@@ -59,8 +58,7 @@ export function InterestSignalsCard() {
           value={interested.length}
           note={<b>{hot.length} Hot</b>}
         />
-        <Stat label="Messages" value={week("messaged")} note="last 7 days" />
-        <Stat label="Search appearances" value={week("search")} note="last 7 days" />
+        {search ? <Stat label={search.label} value={search.value} note="last 7 days" /> : null}
       </div>
       <VisibilityDays days={visibilityByDay()} />
       <div>
@@ -127,7 +125,7 @@ function ConnectionsCard() {
 }
 
 function ProfileCard() {
-  useSimulation();
+  const S = useSimulation();
   const profile = profileCompleteness();
   const gaps = profileGaps().length;
   return (
@@ -135,6 +133,7 @@ function ProfileCard() {
       title="Profile"
       note={<CardLink href={paths.dashTabs.profile}>Open Profile</CardLink>}
     >
+      <p className="cd-lead">{cap(S.me.about)}.</p>
       <div className="cd-stats">
         <Stat label="Profile completeness" value={`${profile.percent}%`} />
         <Stat label="Profile gaps" value={gaps} />

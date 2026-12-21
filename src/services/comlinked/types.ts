@@ -1,5 +1,7 @@
 // Types for the ComLinked product simulation. See docs/adr/0010.
 
+import type { FigureKey } from "@/services/comlinked/simulation";
+
 export interface Company {
   id: string;
   name: string;
@@ -403,15 +405,30 @@ export interface ConnectionRow {
   status: ConnStatus;
 }
 
-export interface TopNumber {
-  key: SignalKind;
+/** One ComDash Figure: a tile in ComDash's top row, and the report it links to further down. */
+export interface ComDashFigure {
+  key: FigureKey;
   label: string;
   value: number;
-  /** The highlighted tile. */
-  star: boolean;
   /** Such as "38%" or "3 more than before"; null until there is a previous period. */
   change: string | null;
   trend: "up" | "down" | "same" | null;
+  /** The id of its report on the Overview, which the tile links to. */
+  anchor: string;
+  /** Its report's heading. */
+  report: string;
+  /** What its report says while it lists no one. */
+  empty: string;
+  /** Whether the tile offers to start the agent: one of the agent's Figures, still at 0. */
+  startAgent: boolean;
+}
+
+/** One line of a Figure's report: the Company, when or how it happened, and why, if it says. */
+export interface FigureRow {
+  id: string;
+  company: Company;
+  when: string;
+  detail: string | null;
 }
 
 export interface VisibilityDay {
@@ -607,6 +624,8 @@ export interface AgentCandidate {
 }
 
 export interface AgentRun {
+  /** The day the run started. */
+  day: number;
   type: string;
   need: string;
   cands: AgentCandidate[];
@@ -674,7 +693,6 @@ export interface TeamData {
 export interface SimState {
   claimed: boolean;
   claimStep: number;
-  claimSub: string | null;
   /** Whether the chamber's claim message shows before the first claim screen. Only Stop 2 of the
    * Pilot Preview opens on it. */
   claimMessageShown: boolean;
@@ -722,6 +740,9 @@ export interface SimState {
   notes: Note[];
   log: LogEntry[];
   agent: AgentRun | null;
+  /** Every AI Lead Agent run this session, oldest first, the open one included. The agent's two
+   * ComDash Figures read these. */
+  agentHistory: AgentRun[];
   handoffs: Record<string, AgentRun>;
   team: {
     tab: string;
@@ -753,6 +774,8 @@ export interface SimState {
   sideStepShown: boolean;
   /** Every Contact Request made this session, asked by Kalayaan Foods or asked of its people. */
   contactRequests: ContactRequest[];
+  /** Whether the prompt to name a backup admin was dismissed this session. */
+  backupPromptDismissed: boolean;
   /** The demo tiers' AI Lead Agent engagements left this month, and the Companies sent to. */
   agentLeft: Record<PlanView, number>;
   agentSent: string[];

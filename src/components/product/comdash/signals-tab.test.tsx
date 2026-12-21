@@ -7,11 +7,14 @@ import { IndustryPanel } from "@/components/product/comdash/industry-panel";
 import { InterestFunnel } from "@/components/product/comdash/interest-funnel";
 import { InterestedCompanies } from "@/components/product/comdash/interested-companies";
 import { SearchTermsPanel } from "@/components/product/comdash/search-terms";
-import { TopNumbers } from "@/components/product/comdash/top-numbers";
+import { SignalsTab } from "@/components/product/comdash/signals-tab";
 import { VisibilityChart } from "@/components/product/comdash/visibility-chart";
 import { act, getState } from "@/services/comlinked";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 describe("Interest Signals for a company with no signals yet", () => {
   beforeEach(() => {
@@ -24,20 +27,6 @@ describe("Interest Signals for a company with no signals yet", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it("shows six tiles reading 0, with no change lines", () => {
-    render(<TopNumbers />);
-    const tiles = screen.getAllByRole("listitem");
-    expect(tiles).toHaveLength(6);
-    expect(tiles.map((tile) => tile.textContent)).toEqual([
-      "Search appearances0",
-      "Recommendations0",
-      "Messages0",
-      "Introductions0",
-      "Profile views0",
-      "Profile saves0",
-    ]);
   });
 
   it("shows calm empty states on the chart, funnel, table and rail", () => {
@@ -68,5 +57,20 @@ describe("Interest Signals for a company with no signals yet", () => {
     const { container } = render(<InterestFunnel />);
     expect(container.querySelectorAll(".cd-fstep")).toHaveLength(5);
     expect(screen.queryByText(/of previous/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the Interest Signals tab", () => {
+  it("has one Focus panel, Interested companies, two weeks in and with no signals yet", () => {
+    act.demoActive();
+    const { container, unmount } = render(<SignalsTab />);
+    const focus = container.querySelectorAll("[data-focus-panel]");
+    expect(focus).toHaveLength(1);
+    expect(focus[0]).toHaveTextContent(/^13 interested companies/);
+    unmount();
+    getState().signals = [];
+    const empty = render(<SignalsTab />).container.querySelectorAll("[data-focus-panel]");
+    expect(empty).toHaveLength(1);
+    expect(empty[0]).toHaveTextContent(/^Interested companies/);
   });
 });
