@@ -24,7 +24,7 @@
 - [ ] Messages, Introductions and Profile saves tiles are gone, and so is the Messages figure in the Interest Signals card; messages and saves still decide Hot and Warm
 - [ ] Day 14 shows all five Figures above zero and the matching three larger than on Day 1
 - [ ] A newly claimed Company has only its primary admin; on its second visit (the Day 2 morning or later) ComDash shows a dismissible prompt to name a backup admin with their name, job title and work email; saving adds them as backup admin (nothing is sent) and they then show on the people page; it never appears during the claim. The two-weeks-in preset already has Marco Dizon as backup admin, as if named after the prompt
-- [ ] `CONTEXT.md`, ADR 0011 and the spec are committed on the branch in the first commit
+- [ ] `CONTEXT.md`, ADR 0011 and the spec are on main already (commit b202623, PR #10); nothing to commit for them
 - [ ] Meets the code quality points in its prompt, with the result reported
 
 ## Happy paths
@@ -74,7 +74,7 @@ What exists today:
 - The agent screen is src/components/product/screens/agent.tsx; S.team.agentRuns counts runs, and agentBook books a meeting.
 - The backup admin role exists (people with roles in simulation.ts and the people page at /app/people), and Kalayaan Foods starts with Marco Dizon as backup; no prompt asks for one.
 - The Pilot Preview's Stops are in src/services/comlinked/preview.ts; Stop 2 is the claim, Stop 4 the Day 14 ComDash.
-Precondition: you are on main with uncommitted changes to CONTEXT.md, a new docs/adr/0011-ai-lead-agent-in-pilot-scope.md, a new docs/specs/2026-12-21-richard-nov22-demo-changes.md and this .scratch folder. Nothing under src/ or e2e/ may be modified; if it is, stop and tell the user. Create the branch feat/richard-nov22-demo off main and make the first commit "docs: record the Nov 22 demo decisions, ADR 0011 and the spec" with CONTEXT.md, the ADR and the spec only. Leave .scratch uncommitted.
+Precondition: CONTEXT.md, docs/adr/0011-ai-lead-agent-in-pilot-scope.md and docs/specs/2026-12-21-richard-nov22-demo-changes.md are already on main (commit b202623, merged in PR #10), so there is no docs commit to make. Work on the run's branch. Nothing under src/ or e2e/ may be modified before you start; if it is, stop and tell the user.
 
 Scope
 Modify:
