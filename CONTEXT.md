@@ -136,6 +136,7 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
   its public basics (name, industry, city and website), marked "Not yet claimed".
 
 - **Claim** — a Company taking over its Pre-built Profile through a personal link.
+  A Chamber's own view calls a claimed profile "activated"; it is the same act.
 
 - **Profile Strength** — a 0–100% measure of how complete a Company's profile is.
 
@@ -170,6 +171,11 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
   Companies, Connections and next best action. The Activity Score and rank are
   shown elsewhere.
 
+- **ComDash Figures** — the five counts at the top of ComDash, each with its own
+  report below: profile views, times shown in search, times recommended as a
+  Match, Matches the AI Lead Agent found, and appointments it booked. The first
+  three are matching activity; the last two are the agent's.
+
 - **Ask** — a business need posted by a Company for others to respond to. Asks
   appear on the **Asks Board**.
 
@@ -184,7 +190,7 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
   change.
 
 - **Daily Lead List** — the five new Matches a Company gets each day, each to
-  Connect, Message or Skip.
+  Connect or Skip, or Message once they are connected.
 
 - **Activity Score** — the points a Company has earned from qualifying actions in
   the last 30 days.
@@ -205,7 +211,8 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
 ### Talking and closing
 
 - **Connection** — an accepted link between two Companies, owned by the Companies
-  rather than the people who made it.
+  rather than the people who made it. It shows each Company the other's contacts
+  and products and services, and opens ComMail between them.
 
 - **Connection Request** — one Company's pending ask to form a Connection, which
   the other Company accepts or ignores. Avoid "invitation": that is a Partner Invite
@@ -222,7 +229,8 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
 - **Contact Request** — a connected Company's ask for one person's email and
   phone, which only that person can share.
 
-- **ComMail** — company-to-company messaging.
+- **ComMail** — company-to-company messaging, open only between connected
+  Companies.
 
 - **AI Assistant** — the single per-Company on/off feature that writes AI Drafts
   for four jobs: intro, reply, follow-up and polish.
@@ -230,9 +238,14 @@ Terms from the [ComLinked MVP Build Plan](docs/specs/2026-10-11-mvp-build-plan.m
 - **AI Draft** — text written by the AI Assistant, labelled as AI until a person
   edits or sends it.
 
-- **AI Lead Agent** — a post-MVP agent that finds, qualifies and books meetings with
-  other Companies on one Company's behalf. Distinct from the AI Assistant, which
-  only drafts for a person.
+- **AI Lead Agent** — an agent that finds, qualifies and books meetings with other
+  Companies on one Company's behalf. In the Pilot it stops at the booked
+  appointment; carrying a deal past it comes later. Distinct from the AI
+  Assistant, which only drafts for a person.
+
+- **Shortlist** — the AI Lead Agent's live ranking, by Match Score, of the
+  Companies it is talking to; its top three are offered to a person to choose
+  whom to meet. Avoid "leaderboard", which is Monthly Top Companies.
 
 - **Mandate** — a Company's written instructions to its AI Lead Agent: what to look
   for, who approves, and its limits.
