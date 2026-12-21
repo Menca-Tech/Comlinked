@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { Clock } from "lucide-react";
 
+import { MessageButton } from "@/components/product/message-button";
 import { AiChip, Back, Btn, CoBtn, St } from "@/components/product/shared";
 import { useIsDesktop, useSimulation } from "@/components/product/use-simulation";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,7 +14,7 @@ import {
   dayName,
   jobFor,
   prepareThread,
-  publicView,
+  canMessage,
   setDraft,
   signature,
   TEMPLATES,
@@ -33,18 +34,12 @@ export function Thread({ t }: { t: ThreadData }) {
     t.handoff || (t.msgs.some((m) => m.from === "them") && t.msgs.some((m) => m.from === "me"));
   const waiting = last && last.from === "me" && job !== "followup";
   const held = waitingForClaim(t.co);
-  const unclaimed = !publicView(c).claimed;
   return (
     <>
       {isWeb ? null : <h1 className="a-h1 a-vh">ComMail with {c.name}</h1>}
       <Back label="Back to ComMail" cls="w-hide" onClick={() => act.closeThread()} />
       <CoBtn c={c} />
       {t.note ? <div className="a-note">{t.note}</div> : null}
-      {unclaimed && !held ? (
-        <div className="a-note">
-          {c.name} hasn’t claimed its profile yet. Your message waits until it does.
-        </div>
-      ) : null}
       {t.handoff ? (
         <div className="a-note">
           <div className="a-between">
@@ -104,44 +99,54 @@ export function Thread({ t }: { t: ThreadData }) {
       ) : waiting && !draft.text ? (
         <p className="a-small">Waiting for a reply from {c.name}.</p>
       ) : null}
-      <section className="a-card a-rule">
-        {job === "followup" ? (
-          <div className="a-note">
-            {S.ai
-              ? "No reply in 3 days. Send this follow-up?"
-              : `No reply from ${c.name} in 3 days. Write a follow-up.`}
+      {canMessage(t.co) ? (
+        <section className="a-card a-rule">
+          {job === "followup" ? (
+            <div className="a-note">
+              {S.ai
+                ? "No reply in 3 days. Send this follow-up?"
+                : `No reply from ${c.name} in 3 days. Write a follow-up.`}
+            </div>
+          ) : null}
+          <div className="a-between">
+            <label className="a-label a-flat" htmlFor={`draft-${t.id}`}>
+              Your message
+            </label>
+            <AiChip field="draft" on={draft.ai} />
           </div>
-        ) : null}
-        <div className="a-between">
-          <label className="a-label a-flat" htmlFor={`draft-${t.id}`}>
-            Your message
-          </label>
-          <AiChip field="draft" on={draft.ai} />
-        </div>
-        <Textarea
-          className="a-input"
-          id={`draft-${t.id}`}
-          data-draft={t.id}
-          rows={6}
-          value={draft.text}
-          onChange={(event) => setDraft(t.id, event.target.value)}
-        />
-        {S.ai ? null : (
-          <div className="a-row">
-            {Object.keys(TEMPLATES).map((name) => (
-              <Btn key={name} cls="o sm" onClick={() => act.template(`${t.id}|${name}`)}>
-                {name}
-              </Btn>
-            ))}
-          </div>
-        )}
-        <Btn cls="block w-fit" onClick={() => act.send(t.id)}>
-          Send
-        </Btn>
-        <p className="a-small">
-          Nothing is sent until you tap Send. A copy goes to your company’s registered email.
-        </p>
-      </section>
+          <Textarea
+            className="a-input"
+            id={`draft-${t.id}`}
+            data-draft={t.id}
+            rows={6}
+            value={draft.text}
+            onChange={(event) => setDraft(t.id, event.target.value)}
+          />
+          {S.ai ? null : (
+            <div className="a-row">
+              {Object.keys(TEMPLATES).map((name) => (
+                <Btn key={name} cls="o sm" onClick={() => act.template(`${t.id}|${name}`)}>
+                  {name}
+                </Btn>
+              ))}
+            </div>
+          )}
+          <Btn cls="block w-fit" onClick={() => act.send(t.id)}>
+            Send
+          </Btn>
+          <p className="a-small">
+            Nothing is sent until you tap Send. A copy goes to your company’s registered email.
+          </p>
+        </section>
+      ) : (
+        <section className="a-card a-rule">
+          <p className="a-note">
+            You can read this conversation. Connect with {c.name} to reply: ComMail is open only
+            between connected companies.
+          </p>
+          <MessageButton c={c} />
+        </section>
+      )}
     </>
   );
 }

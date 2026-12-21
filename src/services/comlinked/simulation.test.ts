@@ -51,7 +51,6 @@ import {
   interestFunnel,
   interestLevel,
   interestedCompanies,
-  jobFor,
   matchReason,
   AGENT_ENGAGE_LIMIT,
   agentOffer,
@@ -121,7 +120,6 @@ import {
   TOTAL,
   trendPoints,
   unreadCount,
-  waitingForClaim,
   importResult,
   laterItemShown,
   memberList,
@@ -137,6 +135,11 @@ import {
   stopAfterReload,
   stopForAddress,
   stopLine,
+  canMessage,
+  linkUp,
+  profileView,
+  memberConnections,
+  agentUsers,
 } from "@/services/comlinked";
 import type { ConnectionItem } from "@/services/comlinked";
 import {
@@ -352,6 +355,7 @@ describe("Kalayaan Foods' people", () => {
 
   it("introduces Kalayaan in an AI draft as Ana", () => {
     newCompany();
+    getState().conn.maple = "connected";
     act.message("maple");
     prepareThread("t-maple");
     expect(getState().drafts["t-maple"]?.text).toContain("I am Ana Reyes from Kalayaan Foods Inc.");
@@ -571,6 +575,7 @@ describe("a full demo", () => {
     newCompany();
     const S = () => getState();
     act.skip("palengke");
+    getState().conn.pack = "connected";
     act.message("pack");
     const thread = S().threads.find((t) => t.co === "pack")!;
     prepareThread(thread.id);
@@ -1428,6 +1433,7 @@ describe("Next action", () => {
     const hot = note();
     expect(hot.kind === "hot" && hot.lead.company.id).toBe("luntian");
     setDraft(luntian.id, "Thank you, we are open to it.");
+    S.conn.luntian = "connected";
     act.send(luntian.id);
 
     S.incoming.push({ co: "lakbay", day: 1 });
@@ -1550,17 +1556,18 @@ describe("intent points on the timeline", () => {
 });
 
 describe("interested companies table", () => {
-  it("shows Connected, then Messaged, then nothing as the row status", () => {
+  it("shows Connected for a company messaged once connected, and nothing before", () => {
     act.demoActive();
     const status = (id: string) => interestForView("free").find((r) => r.company.id === id)?.status;
     expect(status("pack")).toBe("Connected");
     expect(status("maple")).toBe("Connected");
     expect(status("hapag")).toBeNull();
+    getState().conn.hapag = "connected";
     act.message("hapag");
     const thread = getState().threads.find((t) => t.co === "hapag")!;
     setDraft(thread.id, "Thanks for saving our profile.");
     act.send(thread.id);
-    expect(status("hapag")).toBe("Messaged");
+    expect(status("hapag")).toBe("Connected");
   });
 
   it("folds New companies with only search appearances into light activity", () => {
@@ -2015,9 +2022,6 @@ describe("a Company that has not claimed", () => {
       expect(hasClaimed(id)).toBe(false);
       act.connect(id);
       act.message(id);
-      const thread = need(S.openThread, "open thread for " + id);
-      setDraft(thread, "Hello, could we talk?");
-      act.send(thread);
     });
     setForm("ask", "Looking for a packaging supplier and cold-chain freight");
     act.postAsk();
@@ -2052,7 +2056,7 @@ describe("a Company that has not claimed", () => {
     expect(acted.size).toBeGreaterThan(15);
     ["north", "kahon", "bayan", "tibay"].forEach((id) => {
       expect([id, S.conn[id]]).toEqual([id, undefined]);
-      expect(S.threads.find((t) => t.co === id)?.msgs.map((m) => m.from)).toEqual(["me"]);
+      expect(S.threads.find((t) => t.co === id)).toBeUndefined();
     });
   });
 
@@ -2080,19 +2084,14 @@ describe("a Company that has not claimed", () => {
     );
   });
 
-  it("sends no reply to a message", () => {
+  it("can't be messaged, so no thread opens", () => {
     newCompany();
     expect(co("kahon").silent).toBeUndefined();
+    const toast = vi.fn();
+    setHandlers({ toast });
     act.message("kahon");
-    const thread = need(
-      getState().threads.find((t) => t.co === "kahon"),
-      "thread with Kahon",
-    );
-    setDraft(thread.id, "Hello, could we talk about cartons?");
-    act.send(thread.id);
-    vi.advanceTimersByTime(5000);
-    act.morning("1");
-    expect(thread.msgs.map((m) => m.from)).toEqual(["me"]);
+    expect(getState().threads.find((t) => t.co === "kahon")).toBeUndefined();
+    expect(toast.mock.calls[0]?.[0]).toContain("hasn’t claimed its profile yet");
   });
 
   it("is not told about an Ask and does not answer it", () => {
@@ -2487,11 +2486,10 @@ describe("the Chamber Size", () => {
     expect(total()).toBe(CHAMBER.size);
   });
 
-  it("leaves deals and wins at the named ones", () => {
+  it("leaves connections between members and agent users at the named ones", () => {
     openStop(6);
     const tile = (key: string) => activityView().tiles.find((t) => t.key === key)?.value;
-    expect([tile("deals"), tile("wins")]).toEqual([dealsConfirmed(14), successWall(14).length]);
-    expect([tile("deals"), tile("wins")]).toEqual([3, 2]);
+    expect([tile("connections"), tile("agent")]).toEqual([memberConnections(14), agentUsers(14)]);
   });
 
   it("gives a status with no example members on Day 0 a count of 0 too", () => {
@@ -2635,6 +2633,7 @@ describe("ECCP's Activity View", () => {
   const count = (status: string) =>
     activityView().counts.find((c) => c.status === status)?.count ?? 0;
   const send = (id: string, text: string) => {
+    getState().conn[id] = "connected";
     act.message(id);
     const thread = need(
       getState().threads.find((t) => t.co === id),
@@ -2644,14 +2643,14 @@ describe("ECCP's Activity View", () => {
     act.send(thread.id);
   };
 
-  it("reads 400 of 1,000 claimed, 200 active, 40 needing an intro, 3 deals and 2 wins on Day 14", () => {
+  it("reads 400 of 1,000 activated, 200 active, 40 needing an intro, and its connections and agent users on Day 14", () => {
     openStop(6);
     expect(tiles()).toEqual([
-      ["Claimed", 400, 1000],
+      ["Profiles activated", 400, 1000],
       ["Active", 200, null],
       ["Need an intro", 40, null],
-      ["Deals confirmed", 3, null],
-      ["Wins posted", 2, null],
+      ["Connections between members", memberConnections(14), null],
+      ["Members using their agent", 3, null],
     ]);
     expect(activityView().counts).toEqual([
       { status: "Active", count: 200 },
@@ -2808,14 +2807,6 @@ describe("ECCP's Activity View", () => {
       waiting: true,
     });
     expect(unclaimed().filter((r) => r.waiting)).toHaveLength(1);
-    send("kahon", "Hello, could we talk about shipping cartons?");
-    const waiting = unclaimed().map((r) => r.waiting);
-    expect(
-      unclaimed()
-        .slice(0, 2)
-        .map((r) => r.id),
-    ).toEqual(["north", "kahon"]);
-    expect(waiting).toEqual(waiting.map((_, i) => i < 2));
     unclaimed().forEach((r) => {
       expect(Object.keys(r).sort()).toEqual(["id", "ini", "name", "status", "waiting"]);
       expect(JSON.stringify(r)).not.toMatch(/Kalayaan|"me"/);
@@ -3618,67 +3609,96 @@ describe("Contact Requests", () => {
   });
 });
 
-describe("contacting a Company that has not claimed", () => {
-  beforeEach(newCompany);
+describe("ComMail and profiles, open between connected Companies", () => {
+  beforeEach(() => act.demoActive());
 
-  const send = (id: string, text: string) => {
-    act.message(id);
-    const thread = need(
-      getState().threads.find((t) => t.co === id),
-      "thread with " + id,
+  it("refuses a message to an unconnected Company, and opens it once the two connect", () => {
+    const toast = vi.fn();
+    setHandlers({ toast });
+    expect(canMessage("hapag")).toBe(false);
+    act.message("hapag");
+    expect(getState().threads.find((t) => t.co === "hapag")).toBeUndefined();
+    expect(toast.mock.calls.at(-1)?.[0]).toContain(
+      "Connect with Hapag Kitchen Group to message it",
     );
-    setDraft(thread.id, text);
-    act.send(thread.id);
-    return thread;
-  };
-
-  it("holds a message as waiting, with no reply across several mornings", () => {
-    expect(waitingForClaim("north")).toBe(false);
-    const thread = send("north", "Hello, could we talk about chilled delivery?");
-    expect(waitingForClaim("north")).toBe(true);
-    for (let morning = 0; morning < 5; morning++) {
-      vi.advanceTimersByTime(5000);
-      act.morning("1");
-    }
-    expect(thread.msgs.map((m) => m.from)).toEqual(["me"]);
-    expect(waitingForClaim("north")).toBe(true);
-    // No follow-up is suggested to a Company that cannot read the first message yet.
-    expect(jobFor(thread)).toBeNull();
+    act.connect("hapag");
+    act.message("hapag");
+    expect(toast.mock.calls.at(-1)?.[0]).toContain("is pending");
+    linkUp("hapag", true);
+    act.message("hapag");
+    expect(getState().threads.find((t) => t.co === "hapag")).toBeDefined();
   });
 
-  it("stops waiting on the day the Company claims", () => {
-    send("kainan", "Hello, could we supply your events?");
-    expect(waitingForClaim("kainan")).toBe(true);
-    act.morning("3");
-    expect(hasClaimed("kainan")).toBe(true);
-    expect(waitingForClaim("kainan")).toBe(false);
-  });
-
-  it("is not waiting on a Company that has claimed and has yet to reply", () => {
-    send("maple", "Hello, could we supply your stores?");
-    expect(waitingForClaim("maple")).toBe(false);
-    vi.advanceTimersByTime(2000);
-    expect(
-      getState()
-        .threads.find((t) => t.co === "maple")
-        ?.msgs.at(-1)?.from,
-    ).toBe("them");
-  });
-
-  it("drafts the first message from the Company's public basics only", () => {
+  it("refuses a message to a Company that hasn't claimed, with no thread", () => {
+    const threads = getState().threads.length;
+    const open = getState().openThread;
     act.message("north");
-    const thread = need(
-      getState().threads.find((t) => t.co === "north"),
-      "thread with Northline",
+    expect(canMessage("north")).toBe(false);
+    expect(getState().threads).toHaveLength(threads);
+    expect(getState().openThread).toBe(open);
+  });
+
+  it("keeps an existing thread readable, but a reply needs a Connection", () => {
+    const luntian = getState().threads.find((t) => t.co === "luntian")!;
+    expect(canMessage("luntian")).toBe(false);
+    const before = luntian.msgs.length;
+    setDraft(luntian.id, "Thank you, we are open to it.");
+    act.send(luntian.id);
+    expect(luntian.msgs).toHaveLength(before);
+  });
+
+  it("hides products and services until connected; unclaimed shows basics only", () => {
+    const hapag = profileView(co("hapag"));
+    expect(hapag.claimed && hapag.products).toBeNull();
+    const pack = profileView(co("pack"));
+    expect(pack.claimed && pack.products).toEqual({
+      offer: co("pack").offer,
+      seek: co("pack").seek,
+    });
+    expect(profileView(co("north"))).toEqual(publicView(co("north")));
+  });
+});
+
+describe("Next action with ComMail between connected Companies", () => {
+  it("steps past a Hot company once it has been asked to connect", () => {
+    newCompany();
+    getState().lists[1]!.forEach((id) => act.skip(id));
+    const hot = nextAction();
+    expect(hot.kind).toBe("hot");
+    const id = hot.kind === "hot" ? hot.lead.company.id : "";
+    act.connect(id);
+    const after = nextAction();
+    expect(after.kind === "hot" && after.lead.company.id).not.toBe(id);
+  });
+});
+
+describe("ECCP's headline figures and Monthly Top Companies", () => {
+  it("reads 0 activated, 0 connections and 0 agent users on Day 0", () => {
+    openStop(1);
+    expect([chamberClaimed(), memberConnections(), agentUsers()]).toEqual([0, 0, 0]);
+  });
+
+  it("counts Kalayaan and the members its agent talked with as agent users", () => {
+    act.demoActive();
+    const before = agentUsers();
+    act.agentType("customer");
+    act.agentStart();
+    expect(agentUsers()).toBe(before);
+    act.agentNext();
+    expect(agentUsers()).toBe(
+      before + getState().agent!.engaged.filter((c) => !["pack", "tala"].includes(c.id)).length,
     );
-    prepareThread(thread.id);
-    const draft = need(getState().drafts[thread.id], "AI draft");
-    expect(draft.ai).toBe(true);
-    expect(draft.text).toContain(
-      "I saw that your company works in cold-chain freight in Valenzuela City.",
-    );
-    expect(draft.text).not.toContain(co("north").why);
-    expect(getState().threads.find((t) => t.co === "north")?.msgs).toEqual([]);
+  });
+
+  it("breaks each top company's points down by rule, the parts adding up to its total", () => {
+    act.demoActive();
+    const { top } = monthlyTop();
+    expect(top.length).toBeGreaterThan(0);
+    top.forEach((t) => {
+      expect(t.p).toBeGreaterThan(0);
+      expect(t.parts.reduce((a, part) => a + part.pts, 0)).toBe(t.p);
+      t.parts.forEach((part) => expect(part.pts).toBe(part.count * RULES[part.key].pts));
+    });
   });
 });
 

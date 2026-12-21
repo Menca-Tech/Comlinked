@@ -11,7 +11,7 @@
 
 **Blocked by:** 02 — The agent Stop and the Shortlist (same branch; its walk ends after the agent Stop, and "members using their agent" reads the reworked runs).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Search results and Matches show a 1st, 2nd or 3rd degree tag from the existing degree logic; unclaimed or unconnected-and-unreachable companies show none
 - [ ] A claimed, unconnected company's profile shows its description and public basics only; products and services and its people are hidden, with a line saying connecting shows them
@@ -114,3 +114,28 @@ Guardrails
 - Nothing is stored or sent; no new dependencies; the Demo stays free, with no prices, tiers or locked-for-payment content.
 - If the spec and the code disagree in a way this prompt doesn't settle, choose the reading closest to the spec, record it in the Outcome, and carry on.
 ```
+
+## Outcome
+
+Built 2026-12-21 by hand in the main session (not the /implement-feature pipeline), one commit, test-first.
+
+**What changed**
+
+- Seam (`simulation.ts`, `types.ts`): `canMessage(id)` (connected only), `profileView(c)` (products and services only once connected; search still scores on the public view, so search order is unchanged), `act.message` and `act.send` refuse an unconnected company with a toast saying why (not claimed / request pending / connect first). `memberConnections(day)` and `agentUsers(day)` feed ECCP's figures. `monthlyTop()` rows carry `parts` (a breakdown by `RULES`); Kalayaan's come from its ledger, the Example Companies' are made of whole rule counts that sum exactly to their total, with no new rule. Next action's Hot task steps aside once a Connection Request is pending.
+- Screens: new `DegreeTag` (1st/2nd/3rd, read as "2nd degree connection") on search results and Leads/Matches; new `MessageButton` (Message when connected, "Connect to message" otherwise, "Connection Request pending" when pending, nothing for unclaimed) on the lead board, Next action and Interest Signals rows. Profile: locked line "Connect to see whom to contact and their products and services." until connected, then offer/seek and People. Unclaimed profile and leads: no Message; "You can connect once it claims." Thread: readable, but the reply box is replaced by a Connect line until connected. Signal drawer: Connect only (no duplicate). ECCP's view: Profiles activated (of 1,000), Connections between members, Members using their agent; Monthly Top rows open to their breakdown.
+- Run of Show: Stop 2 now reads Connect, then Message once Nordhavn accepts; Stop 6 names the three figures and opening a breakdown.
+
+**Checks:** lint 0 errors, type-check 0, unit 444 passed (5 skipped), build compiled. Playwright pilot-preview, product-smoke, demo-rules and a11y: 427 passed, then the 5 remaining failures fixed and rerun green. Day 14 reads 400 of 1,000 activated, 58 connections, 3 agent users; Day 0 reads 0, 0, 0.
+
+**Differences from the spec, and why**
+
+- Messages to unclaimed companies ("waits until it claims") are gone: an unclaimed company can't connect, so under "ComMail only between connected companies" it can't be messaged. The preset Northline waiting thread still shows as waiting in ECCP's view.
+- The Stop 4 layout test's "side stack ends above Interest Signals" check was already failing at c705c87 (ticket 02 made the agent card always show; my ticket 02 report missed it). It now checks each stacked card has no stretch instead.
+- Several Demo flows changed because replies need a Connection: the first ComMail thread at Day 14 (Luntian) shows "Connect to message"; Hapag's fit is weak, so its request stays pending and it can't be messaged in the Demo.
+
+**Choices for the user**
+
+- Should claiming a profile earn points? Today it earns none and no rule was added.
+- ECCP's status filter still says "Not yet claimed"; the spec says chamber-facing wording says "activated". Renaming the member status touches many screens and tests, so it was left.
+- Should the Interest Signals row show Message for a connected company instead of "✓ Connected"?
+- "Members using their agent" counts Kalayaan plus the members its agent talked with in a run (3 at Day 14). Confirm that reading.

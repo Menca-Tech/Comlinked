@@ -229,9 +229,11 @@ async function expectStop(page: Page, s: Stop) {
 /** Day 0 as the chamber screen shows it: nobody claimed, no results, and every member not yet
  * claimed, under the one heading. */
 async function expectDayZero(page: Page) {
-  await expect(figure(page, "Claimed")).toHaveText("Claimed0 of 1,000");
-  await expect(figure(page, "Deals confirmed")).toHaveText("Deals confirmed0");
-  await expect(figure(page, "Wins posted")).toHaveText("Wins posted0");
+  await expect(figure(page, "Profiles activated")).toHaveText("Profiles activated0 of 1,000");
+  await expect(figure(page, "Connections between members")).toHaveText(
+    "Connections between members0",
+  );
+  await expect(figure(page, "Members using their agent")).toHaveText("Members using their agent0");
   await expect(statusFilter(page).getByRole("button")).toHaveText([
     "All 1,000",
     "Active 0",
@@ -408,7 +410,7 @@ test.describe("the Pilot Preview", () => {
     await openStop(page, stop(5));
     await nextLink(page).click();
     await expectStop(page, stop(6));
-    await expect(figure(page, "Claimed")).toHaveText("Claimed400 of 1,000");
+    await expect(figure(page, "Profiles activated")).toHaveText("Profiles activated400 of 1,000");
     for (const tool of [
       "Member import",
       "Make an introduction",
@@ -450,7 +452,7 @@ test.describe("the Pilot Preview", () => {
     const fresh = await context.newPage();
     await fresh.goto(stop(6).path);
     await expectStop(fresh, stop(6));
-    await expect(figure(fresh, "Claimed")).toHaveText("Claimed400 of 1,000");
+    await expect(figure(fresh, "Profiles activated")).toHaveText("Profiles activated400 of 1,000");
   });
 
   test("Stop 4 shows four ComDash tabs, three Overview cards and no View as switcher", async ({
@@ -1019,8 +1021,13 @@ test.describe("Stop 2, the message from ECCP", () => {
     await page.getByRole("switch", { name: "AI Assistant" }).click();
     await section(page, "Leads").click();
     await page.locator('[data-lead="nordhavn"] .a-pick').click();
+    // ComMail opens once the two connect: Nordhavn's strong fit accepts within seconds.
     await page
       .locator("#lead-detail")
+      .getByRole("button", { name: "Connect", exact: true })
+      .click();
+    await page
+      .locator('[data-lead="nordhavn"]')
       .getByRole("button", { name: "Message", exact: true })
       .click();
     const draft = page.locator("textarea[data-draft]");
@@ -1281,9 +1288,18 @@ test.describe("Stop 6, ECCP's Activity View", () => {
     await expect(figures(page)).toHaveAttribute("data-focus-panel", "");
     // Each figure is read as its label, then what it says.
     const asShown = { useInnerText: true };
-    await expect(figure(page, "Claimed")).toHaveText("Claimed 400 of 1,000", asShown);
-    await expect(figure(page, "Deals confirmed")).toHaveText("Deals confirmed 3", asShown);
-    await expect(figure(page, "Wins posted")).toHaveText("Wins posted 2", asShown);
+    await expect(figure(page, "Profiles activated")).toHaveText(
+      "Profiles activated 400 of 1,000",
+      asShown,
+    );
+    await expect(figure(page, "Connections between members")).toHaveText(
+      "Connections between members 58",
+      asShown,
+    );
+    await expect(figure(page, "Members using their agent")).toHaveText(
+      "Members using their agent 3",
+      asShown,
+    );
   });
 
   test("the bar splits in proportion to 200, 160, 40 and 600, and is hidden from assistive technology", async ({
@@ -1383,7 +1399,33 @@ test.describe("Stop 6, ECCP's Activity View", () => {
     ]);
     await chip(page, "All").click();
     await expect(memberRows(page)).toHaveCount(22);
-    await expect(page.locator("main")).not.toContainText(/\blead(s)?\b|connection|points? this/i);
+    // The headline figures and points breakdowns name connections, leads and points; the rows
+    // say nothing of anyone's.
+    for (const row of await memberRows(page).all()) {
+      await expect(row).not.toContainText(/\blead(s)?\b|connection|points?/i);
+    }
+  });
+
+  test("the three figures read as activated, and a points breakdown adds up and passes axe", async ({
+    page,
+  }) => {
+    await openStop(page, stop(6));
+    // The headline figures say activated; the status filter keeps the member statuses' names.
+    for (const label of ["Connections between members", "Members using their agent"]) {
+      await expect(figure(page, label)).not.toContainText(/claimed/i);
+    }
+    await expect(figure(page, "Profiles activated")).not.toContainText(/claimed/i);
+    const topRow = page
+      .locator(".cd-panel", { has: page.getByRole("heading", { name: "Monthly top companies" }) })
+      .locator("details")
+      .first();
+    const total = Number((await topRow.locator("summary .a-li-r").innerText()).split(" ")[0]);
+    await topRow.locator("summary").click();
+    const parts = topRow.getByRole("list", { name: /^How .+ earned \d+ points$/ });
+    await expect(parts).toBeVisible();
+    const pts = await parts.locator("li > :last-child").allInnerTexts();
+    expect(pts.reduce((a, p) => a + Number(p), 0)).toBe(total);
+    await expectAccessible(page);
   });
 
   test("a member that has claimed and one that has not show different marks", async ({ page }) => {
@@ -1726,7 +1768,7 @@ test.describe("ECCP's view in the full Demo", () => {
     await expect(statusOf(page, "Hapag Kitchen Group")).toHaveText("Quiet");
   });
 
-  test("a message to a member that has not claimed marks it as waiting, first among its group", async ({
+  test("a member that has not claimed can't be messaged, and only the earlier message waits", async ({
     page,
   }) => {
     await demoChamberTools(page);
@@ -1737,14 +1779,14 @@ test.describe("ECCP's view in the full Demo", () => {
       .locator("#search-results")
       .getByRole("button", { name: /Kahon Corrugated/ })
       .click();
-    await page.getByRole("button", { name: "Message", exact: true }).click();
-    await page.locator("textarea[data-draft]").fill("Hello, could we talk about shipping cartons?");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("You can connect once it claims.")).toBeVisible();
+    for (const name of ["Message", "Connect", "Connect to message"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+    }
     await openChamberTools(page);
     await chip(page, "Not yet claimed").click();
     await expect(memberRows(page).nth(0)).toContainText("Northline Logistics");
-    await expect(memberRows(page).nth(1)).toContainText("Kahon CorrugatedA member is waiting");
-    await expect(page.getByText("A member is waiting")).toHaveCount(2);
+    await expect(page.getByText("A member is waiting")).toHaveCount(1);
   });
 
   test("the Team Dashboard's weekly active figure and queue agree with ECCP's view", async ({
@@ -2037,9 +2079,9 @@ test.describe("Stop 4, ComDash Overview", () => {
     expect(connections?.y ?? 0).toBeGreaterThan(foot(agent));
     expect(Math.round(profile?.x ?? 0)).toBe(Math.round(connections?.x ?? -1));
     expect(profile?.y ?? 0).toBeGreaterThan(foot(connections));
-    // Each stacked card is as tall as its content, not stretched to the wide column's height.
-    expect(foot(profile)).toBeLessThan(foot(signals));
-    for (const title of ["Connections", "Profile"]) {
+    // Each stacked card is as tall as its content, not stretched to the wide column's height. With
+    // the agent's card always there, the stack may run below Interest Signals.
+    for (const title of ["AI Lead Agent", "Connections", "Profile"]) {
       expect(await slackBelowContent(panelTitled(page, title))).toBeLessThanOrEqual(26);
     }
   });
@@ -2583,6 +2625,7 @@ test.describe("the Run of Show", () => {
     await claimMessage(page).getByRole("button", { name: "Claim your profile" }).click();
     await claimToMatches(page);
     await page.getByRole("button", { name: /^Nordhavn Freight Forwarders/ }).click();
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
     await page.getByRole("button", { name: "Message", exact: true }).click();
     await page.getByRole("button", { name: "Send", exact: true }).click();
     // Sent: the conversation now leads with the message.
@@ -2610,6 +2653,20 @@ test.describe("the Run of Show", () => {
     await nextLink(page).click();
 
     await expectStop(page, stop(6));
+    for (const label of [
+      "Profiles activated",
+      "Connections between members",
+      "Members using their agent",
+    ]) {
+      await expect(figure(page, label)).toBeVisible();
+    }
+    // Open a company in Monthly top companies: its points add up, rule by rule.
+    const topRow = page
+      .locator(".cd-panel", { has: page.getByRole("heading", { name: "Monthly top companies" }) })
+      .locator("details")
+      .first();
+    await topRow.locator("summary").click();
+    await expect(topRow.getByRole("list", { name: /^How .+ earned \d+ points$/ })).toBeVisible();
     await statusFilter(page).getByRole("button", { name: "Needs an intro 40" }).click();
     await sideStep(page).click();
     await page.getByRole("button", { name: "Send introduction" }).click();
@@ -2641,7 +2698,7 @@ test.describe("the chamber of 1,000, with 100 named examples", () => {
         const rightOf = (part: typeof line) =>
           part.evaluate((el) => el.getBoundingClientRect().right);
         expect(await rightOf(line)).toBeLessThanOrEqual(width);
-        expect(await rightOf(figure(page, "Claimed"))).toBeLessThanOrEqual(width);
+        expect(await rightOf(figure(page, "Profiles activated"))).toBeLessThanOrEqual(width);
         await noSidewaysScroll(page);
       }
     });

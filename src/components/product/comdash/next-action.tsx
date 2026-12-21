@@ -7,6 +7,7 @@ import { GapActions } from "@/components/product/comdash/gap-actions";
 import { InviteActions } from "@/components/product/comdash/invite-actions";
 import { LevelTag } from "@/components/product/comdash/level-tag";
 import { QueueRow } from "@/components/product/comdash/queue-row";
+import { MessageButton } from "@/components/product/message-button";
 import { Btn } from "@/components/product/shared";
 import { useSimulation } from "@/components/product/use-simulation";
 import { paths } from "@/paths";
@@ -82,7 +83,7 @@ function Body({ n, company }: { n: NextAction; company: string }) {
             <Link href={paths.dashTabs.signalsFor(c.id)} className="a-btn o">
               See signals
             </Link>
-            <Btn onClick={() => act.message(c.id)}>Message</Btn>
+            <MessageButton c={c} />
           </div>
         </>
       );

@@ -6,8 +6,8 @@ import { DashPanel } from "@/components/product/comdash/dash-panel";
 import type { ActivityTile, ActivityViewData, StatusChoice } from "@/services/comlinked";
 import { formatCount } from "@/services/comlinked";
 
-/** The results shown beside the claimed figure, in this order. */
-const RESULTS: ActivityTile["key"][] = ["deals", "wins"];
+/** The headline figures shown beside the activated profiles, in this order. */
+const RESULTS: ActivityTile["key"][] = ["connections", "agent"];
 
 /** The chamber screens' Focus panel: how many members have claimed, over how they all split by
  * status, with the status filter as the split's key and the pilot's results beside it. */

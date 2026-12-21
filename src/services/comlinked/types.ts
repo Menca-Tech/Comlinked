@@ -37,6 +37,22 @@ export type PublicView = Pick<
 > &
   ({ claimed: true; description: string; offer: string[]; seek: string[] } | { claimed: false });
 
+/** A profile as Kalayaan Foods sees it: what anyone sees, plus, once the two are connected, the
+ * products and services it offers and seeks. Whom to contact comes from the People seam. */
+export type ProfileView =
+  | Extract<PublicView, { claimed: false }>
+  | (Omit<Extract<PublicView, { claimed: true }>, "offer" | "seek"> & {
+      products: Pick<Company, "offer" | "seek"> | null;
+    });
+
+/** One Activity Score rule's share of a company's monthly points. */
+export interface PointsPart {
+  key: RuleKey;
+  label: string;
+  count: number;
+  pts: number;
+}
+
 /** How a Company uses ComLinked once it has claimed: fixed data held with the Company, so its
  * status in the Activity View never depends on another Company's dealings. */
 export interface ActivityRecord {
@@ -70,7 +86,7 @@ export interface ActivityRow {
 
 /** One of the Activity View's figures. `of` is the whole it counts out of, where it has one. */
 export interface ActivityTile {
-  key: "claimed" | "active" | "needIntro" | "deals" | "wins";
+  key: "claimed" | "active" | "needIntro" | "connections" | "agent";
   label: string;
   value: number;
   of: number | null;

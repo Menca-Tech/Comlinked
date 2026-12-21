@@ -85,6 +85,8 @@ import type {
   PlanView,
   PreviewStop,
   ProfileField,
+  PointsPart,
+  ProfileView,
   PublicView,
   RuleKey,
   SearchTerm,
@@ -215,6 +217,30 @@ export function publicView(c: Company): PublicView {
   return hasClaimed(c.id)
     ? { ...basics, claimed: true, description: c.why, offer: c.offer, seek: c.seek }
     : { ...basics, claimed: false };
+}
+/** A profile as Kalayaan Foods sees it: its products and services only once the two are
+ * connected. Search still reads the public view, so what Kalayaan can find doesn't change. */
+export function profileView(c: Company): ProfileView {
+  const view = publicView(c);
+  if (!view.claimed) return view;
+  const { offer, seek, ...rest } = view;
+  return { ...rest, products: canMessage(c.id) ? { offer: offer, seek: seek } : null };
+}
+/** Whether Kalayaan Foods can write to a Company: ComMail is open only between connected
+ * Companies. Threads that already exist stay readable either way. */
+export function canMessage(id: string) {
+  return S.conn[id] === "connected";
+}
+/** Why Kalayaan Foods can't write to a Company yet, for the toast that refuses it. */
+function whyNoMessage(id: string) {
+  const c = co(id);
+  if (!hasClaimed(id))
+    return c.name + " hasn’t claimed its profile yet, so it can’t connect or receive messages.";
+  if (S.conn[id] === "pending")
+    return "Your Connection Request to " + c.name + " is pending. You can message once it accepts.";
+  return (
+    "Connect with " + c.name + " to message it. ComMail is open only between connected companies."
+  );
 }
 /** Whether a message Kalayaan Foods sent a Company is waiting for it to claim its profile. */
 export function waitingForClaim(coId: string) {
@@ -1857,6 +1883,32 @@ function countIn(counts: StatusCount[], status: MemberStatus) {
   );
 }
 /** How many of the chamber's members had claimed by a day, today unless one is given. */
+/** Connections between members on a day: each pair of named members, both activated, linked in
+ * the network once, plus Kalayaan Foods' own once it has activated. Named, so not scaled. */
+export function memberConnections(day = S.day) {
+  const pairs = new Set<string>();
+  Object.keys(NEIGHBORS).forEach(function (id) {
+    if (!hasClaimed(id, day)) return;
+    (NEIGHBORS[id] || []).forEach(function (n) {
+      if (n !== "me" && hasClaimed(n, day)) pairs.add([id, n].sort().join("|"));
+    });
+  });
+  return pairs.size + (hasClaimed("me", day) ? connected().length : 0);
+}
+/** Members who have used their agent by a day: Kalayaan Foods once it has run its own, and every
+ * member whose agent talked with it in a run. */
+export function agentUsers(day = S.day) {
+  const users = new Set<string>();
+  S.agentHistory.forEach(function (run) {
+    if (run.day > day) return;
+    users.add("me");
+    if (run.round)
+      run.engaged.forEach(function (c) {
+        users.add(c.id);
+      });
+  });
+  return users.size;
+}
 export function chamberClaimed(day = S.day) {
   return CHAMBER.size - countIn(chamberCounts(day), "Not yet claimed");
 }
@@ -1886,7 +1938,7 @@ export function activityView(): ActivityViewData {
   return {
     day: day,
     tiles: [
-      { key: "claimed", label: "Claimed", value: chamberClaimed(day), of: CHAMBER.size },
+      { key: "claimed", label: "Profiles activated", value: chamberClaimed(day), of: CHAMBER.size },
       { key: "active", label: "Active", value: countIn(counts, "Active"), of: null },
       {
         key: "needIntro",
@@ -1894,8 +1946,13 @@ export function activityView(): ActivityViewData {
         value: countIn(counts, "Needs an intro"),
         of: null,
       },
-      { key: "deals", label: "Deals confirmed", value: dealsConfirmed(day), of: null },
-      { key: "wins", label: "Wins posted", value: successWall(day).length, of: null },
+      {
+        key: "connections",
+        label: "Connections between members",
+        value: memberConnections(day),
+        of: null,
+      },
+      { key: "agent", label: "Members using their agent", value: agentUsers(day), of: null },
     ],
     memberCount: CHAMBER.size,
     exampleCount: rows.length,
@@ -2810,6 +2867,10 @@ const ACT = {
     go("mail");
   },
   message: function (id: string) {
+    if (!canMessage(id)) {
+      toast(whyNoMessage(id));
+      return;
+    }
     const t = ensureThread(id);
     if ((S.lists[S.day] || []).includes(id)) {
       S.leadAct[id] = S.leadAct[id] || "message";
@@ -2852,6 +2913,10 @@ const ACT = {
     const t = th(id),
       d = S.drafts[id],
       text = ((d && d.text) || "").trim();
+    if (!canMessage(t.co)) {
+      toast(whyNoMessage(t.co));
+      return;
+    }
     if (!text) {
       toast("Write a message first.");
       return;
@@ -3726,26 +3791,81 @@ export function dealsConfirmed(day = S.day) {
     }).length
   );
 }
+/** The Activity Score rules an Example Company's monthly points are drawn from, with each one's
+ * rough share. Acting on the daily lead list (2 points) and replies (3) make up the rest exactly.
+ * Claiming earns nothing, and no rule is invented. */
+const POINT_SHARES: [RuleKey, number][] = [
+  ["conn", 0.3],
+  ["meet", 0.25],
+  ["deal", 0.15],
+];
+/** One part of a breakdown: a rule, how often it was earned, and the points it gave. */
+function pointsPart(key: RuleKey, count: number): PointsPart {
+  return { key: key, label: RULES[key].label, count: count, pts: count * RULES[key].pts };
+}
+/** An Example Company's monthly points, broken down by rule so the parts add up to exactly
+ * `points`: whole counts of the larger rules by share, then replies and daily lead list actions
+ * for the rest. Points that can't be made of rules (1) are left out. */
+function examplePoints(points: number): PointsPart[] {
+  const counts: Partial<Record<RuleKey, number>> = {};
+  let rest = points;
+  POINT_SHARES.forEach(function ([key, share]) {
+    const n = Math.floor((points * share) / RULES[key].pts);
+    counts[key] = n;
+    rest -= n * RULES[key].pts;
+  });
+  const reply = RULES.reply.pts,
+    list = RULES.list.pts;
+  // An odd remainder takes one reply; a remainder of 1 first gives back one connection.
+  if (rest === 1 && counts.conn) {
+    counts.conn--;
+    rest += RULES.conn.pts;
+  }
+  if (rest % list && rest >= reply) {
+    counts.reply = 1;
+    rest -= reply;
+  }
+  counts.list = Math.floor(rest / list);
+  return (Object.keys(counts) as RuleKey[]).flatMap(function (key) {
+    const count = counts[key] ?? 0;
+    return count ? [pointsPart(key, count)] : [];
+  });
+}
+/** Kalayaan Foods' points this month, by rule, from its own ledger. */
+function myPoints(month: number): PointsPart[] {
+  const counts: Partial<Record<RuleKey, number>> = {};
+  S.ledger.forEach(function (l) {
+    if (monthOf(l.day) === month) counts[l.key] = (counts[l.key] ?? 0) + 1;
+  });
+  return (Object.keys(RULES) as RuleKey[]).flatMap(function (key) {
+    const count = counts[key];
+    return count ? [pointsPart(key, count)] : [];
+  });
+}
+const total = function (parts: PointsPart[]) {
+  return parts.reduce(function (a, p) {
+    return a + p.pts;
+  }, 0);
+};
+/** This month's ten companies with the most points, each with its points broken down by Activity
+ * Score rule. A company with no points is left out. */
 export function monthlyTop() {
   const month = monthOf(S.day);
-  const mine = S.ledger
-    .filter(function (l) {
-      return monthOf(l.day) === month;
-    })
-    .reduce(function (a, l) {
-      return a + l.pts;
-    }, 0);
-  const top = POOL.flatMap(function (c, i) {
+  const ranked = POOL.flatMap(function (c, i) {
     if (!hasClaimed(c.id)) return [];
-    return [
-      {
-        n: c.name,
-        p: Math.round(pointsOf(c) * 0.6 * (0.7 + ((i * 7 + month * 13) % 10) / 20)),
-        me: false,
-      },
-    ];
-  })
-    .concat(hasClaimed("me") ? [{ n: S.me.name, p: mine, me: true }] : [])
+    const parts = examplePoints(
+      Math.round(pointsOf(c) * 0.6 * (0.7 + ((i * 7 + month * 13) % 10) / 20)),
+    );
+    return [{ n: c.name, p: total(parts), parts: parts, me: false }];
+  });
+  if (hasClaimed("me")) {
+    const parts = myPoints(month);
+    ranked.push({ n: S.me.name, p: total(parts), parts: parts, me: true });
+  }
+  const top = ranked
+    .filter(function (t) {
+      return t.p > 0;
+    })
     .sort(function (a, b) {
       return b.p - a.p;
     })
@@ -4868,9 +4988,11 @@ export function nextAction(): NextAction {
       rank: 3,
       reason: "Shown because today’s leads are done and a connection is asking for what you sell.",
     };
+  // A Hot company asked to connect has been reached: ComMail waits for it to accept.
   const hot = interestedCompanies().find(function (x) {
     return (
       x.level === "Hot" &&
+      S.conn[x.company.id] !== "pending" &&
       !(threadFor(x.company.id)?.msgs ?? []).some(function (m) {
         return m.from === "me";
       })

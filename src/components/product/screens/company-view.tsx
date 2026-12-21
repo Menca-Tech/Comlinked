@@ -3,6 +3,7 @@
 import { Check, Clock } from "lucide-react";
 
 import { ClaimMark } from "@/components/product/claim-mark";
+import { MessageButton } from "@/components/product/message-button";
 import { PeopleSection } from "@/components/product/people-section";
 import {
   Back,
@@ -18,10 +19,10 @@ import {
   WhyMeet,
 } from "@/components/product/shared";
 import { useSimulation } from "@/components/product/use-simulation";
-import type { Company, PublicView } from "@/services/comlinked";
-import { act, co, degreeLabel, fit, NEIGHBORS, publicView, winsOf } from "@/services/comlinked";
+import type { Company, ProfileView } from "@/services/comlinked";
+import { act, co, degreeLabel, fit, NEIGHBORS, profileView, winsOf } from "@/services/comlinked";
 
-/** Where the two Companies stand, and what can be done next. */
+/** Where the two Companies stand, and what can be done next. ComMail opens once they connect. */
 function ContactActions({ c }: { c: Company }) {
   const S = useSimulation();
   const conn = S.conn[c.id];
@@ -52,15 +53,19 @@ function ContactActions({ c }: { c: Company }) {
       ) : (
         <Btn onClick={() => act.connect(c.id)}>Connect</Btn>
       )}
-      <Btn cls={conn === "connected" ? undefined : "o"} onClick={() => act.message(c.id)}>
-        Message
-      </Btn>
+      {conn === "connected" ? <MessageButton c={c} /> : null}
     </div>
   );
 }
 
 /** The full profile of a Company that has claimed. */
-function ClaimedProfile({ c, view }: { c: Company; view: Extract<PublicView, { claimed: true }> }) {
+function ClaimedProfile({
+  c,
+  view,
+}: {
+  c: Company;
+  view: Extract<ProfileView, { claimed: true }>;
+}) {
   const S = useSimulation();
   const wins = winsOf(c);
   const total = (NEIGHBORS[c.id] ?? []).length + (S.conn[c.id] === "connected" ? 1 : 0);
@@ -75,8 +80,14 @@ function ClaimedProfile({ c, view }: { c: Company; view: Extract<PublicView, { c
         {total} company connection{total === 1 ? "" : "s"}
         {degree ? ` · ${degree} degree` : ""}. Only the count and mutual connections are shared.
       </p>
-      <OfferSeek c={view} />
-      <PeopleSection companyId={c.id} />
+      {view.products ? (
+        <>
+          <OfferSeek c={view.products} />
+          <PeopleSection companyId={c.id} />
+        </>
+      ) : (
+        <p className="a-note">Connect to see whom to contact and their products and services.</p>
+      )}
       {wins.length ? (
         <section className="a-sec a-rule">
           <h2 className="a-h2">Testimonials</h2>
@@ -92,17 +103,15 @@ function ClaimedProfile({ c, view }: { c: Company; view: Extract<PublicView, { c
   );
 }
 
-/** The public basics of a Company that has not claimed: a reason to meet it, and Message. */
+/** The public basics of a Company that has not claimed: a reason to meet it, and nothing to do
+ * yet, since it can't connect or receive messages until it claims. */
 function UnclaimedProfile({ c }: { c: Company }) {
   return (
     <>
-      <div className="a-acts">
-        <Btn onClick={() => act.message(c.id)}>Message</Btn>
-      </div>
       <WhyMeet c={c} />
       <p className="a-small">
         {c.name} hasn’t claimed its profile yet, so other members see only its name, industry, city
-        and website. A message waits until it claims.
+        and website. You can connect once it claims.
       </p>
     </>
   );
@@ -113,7 +122,7 @@ export function CompanyView() {
   const S = useSimulation();
   if (!S.viewCo) return null;
   const c = co(S.viewCo);
-  const view = publicView(c);
+  const view = profileView(c);
   return (
     <div className="w-read">
       <Back label="Back" onClick={() => act.closeCo()} />

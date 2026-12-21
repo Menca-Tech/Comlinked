@@ -1135,6 +1135,32 @@
     font-variant-numeric: tabular-nums;
     color: var(--muted-foreground);
   }
+  /* Monthly Top Companies: each row opens to how its points were earned, rule by rule. */
+  .mt-row {
+    display: block;
+  }
+  .mt-row summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .mt-parts {
+    display: grid;
+    gap: var(--space-1);
+    margin: var(--space-2) 0 0;
+    padding: 0 0 0 var(--space-5);
+    list-style: none;
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  .mt-parts li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    font-variant-numeric: tabular-nums;
+  }
   /* A table that scrolls sideways inside its panel when the screen is narrower than it. */
   .ag-table {
     overflow-x: auto;
